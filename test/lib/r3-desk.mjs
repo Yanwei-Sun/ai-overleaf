@@ -19,7 +19,7 @@ export async function desk (name, { times = '90000,180000', more = {}, before } 
   before?.(path.join(path.dirname(root), 'data'))
   const command = standIn(path.join(path.dirname(root), 'my programs'))
   const env = { LATEX_LIVE_OUTSIDE: String(port), LATEX_LIVE_AGENT: times, ...more }
-  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command }, env })
+  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command, aiNew: true }, env })
   await s.api('online.set', { on: true, address: HERE })
   const { key } = await s.api('ask.key')
   const f = {

@@ -6,7 +6,7 @@
 //   node bridge/projects.mjs --connect <address or name> [--ai gpt] --codex <number of the thread> [--take] [data folder]
 //   node bridge/projects.mjs --twins <address or name> <folder> <folder> | none
 //
-// "-" means: no session, a new AI answers each time. He can choose there which of his AIs he asks, and each of them can have a
+// "-" means: nobody answers there, he chooses first; "new": a new AI answers each time. He can choose there which of his AIs he asks, and each of them can have a
 // session: the first one stands in the line of the project, others below it. A session takes a project itself, with listen.mjs
 // --overleaf. A thread of the Codex app need not listen: --connect, and LaTeX Live puts each question into it. --take: also if
 // another session has the project. --free gives it back to new ones, with the questions that are still open; with two sessions
@@ -27,7 +27,7 @@ const take = args.includes('--take') && !!args.splice(args.indexOf('--take'), 1)
 const [free, connect, codex, ai, says] = ['--free', '--connect', '--codex', '--ai', '--model'].map(option)
 const data = path.resolve(args[0] || DATA)
 const word = s => String(s ?? '').replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, ' ').trim()
-const session = p => p.session ? word(p.session) + (p.on ? '' : ' (away)') : '-'
+const session = p => p.session ? word(p.session) + (p.on ? '' : ' (away)') : p.none ? '-' : 'new'
 try {
   if (twins) {
     const [project, ...folders] = twins
@@ -38,12 +38,12 @@ try {
     if (!codex) throw new Error('Which thread of the Codex app? --codex <its number>. (A session that can wait for his questions takes a project itself: listen.mjs --overleaf.)')
     const model = says ?? ofThread(codex.trim().toLowerCase())
     if (model === null) throw new Error(`Codex has no thread with the number ${word(codex)} on this Mac.`)
-    const { projects: [p] } = await call(data, 'agent.connect', { projects: [connect], codex, model, take, ...(ai ? { ai } : {}) }, 10000)
+    const { projects: [p] } = await call(data, 'agent.connect', { projects: [connect], codex, model, take, home: process.env.CODEX_HOME || '', ...(ai ? { ai } : {}) }, 10000)
     if (p.with) throw new Error(`"${word(p.name) || p.id}" belongs to another session, "${word(p.with)}". With --take this thread gets it.`)
     console.log(`What he asks ${word(model) || 'Codex'} in "${word(p.name) || p.id}" goes into this Codex thread${p.fresh ? ' from now on' : ' already'}.`)
   } else if (free !== undefined) {
     const p = await call(data, 'agent.free', { project: free, who: WHO, ...(ai ? { ai } : {}) }, 10000)
-    console.log(`A new ${word(p.other) || 'AI'} answers in "${word(p.name) || p.id}" from now on.`)
+    console.log(p.none ? `Nobody answers in "${word(p.name) || p.id}" now, until he connects a chat there or takes a new one.` : `A new ${word(p.other) || 'AI'} answers in "${word(p.name) || p.id}" from now on.`)
   } else {
     for (const p of await call(data, 'agent.projects', {}, 10000)) {
       console.log(`${p.id}  ${session(p)}  ${word(p.name)}${p.version ? `  (button ${word(p.version)})` : ''}${(p.twins || []).map(t => `  (${t.map(word).join(' = ')})`).join('')}`)

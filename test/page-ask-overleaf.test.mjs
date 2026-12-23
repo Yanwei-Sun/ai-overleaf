@@ -7,7 +7,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { TOOL, wait as pause } from './page-lib.mjs'
 import { FILES, LONG, MAIN, desk, until, words } from './lib/overleaf-desk.mjs'
-import { projects } from './lib/bridge.mjs'
+import { listener, projects } from './lib/bridge.mjs'
 
 test('he selects words, asks, and the new words go into the paper with one click', async () => {
   await desk('way', async h => {
@@ -770,6 +770,7 @@ test('Overleaf without its editor, one that lets nobody write, a dark one, and a
 })
 
 test('two AIs: he chooses at the top which one he asks, with the mouse or the keys, and the box says which one has answered', async () => {
+  const [OPUS, GPT] = ['Claude · Opus 5.6 max', 'New chat · GPT 6.3 Astra max']
   await desk('two ais', async h => {
     const top = () => h.box(() => document.querySelector('.who').textContent.trim())
     const list = () => h.box(() => [...document.querySelectorAll('.menu-item')].map(x => (x.getAttribute('aria-checked') === 'true' ? '* ' : '') + x.textContent.trim()))
@@ -779,23 +780,23 @@ test('two AIs: he chooses at the top which one he asks, with the mouse or the ke
     const whole = () => until(() => h.box(() => { const m = document.querySelector('.menu')?.getBoundingClientRect(); return m && m.bottom <= innerHeight && m.left >= 0 && m.right <= innerWidth }), 'the whole list')
 
     await h.press('corner')
-    assert.equal(await top(), 'Opus 5.6 max')
+    assert.equal(await top(), OPUS)
     const low = await h.box(() => innerHeight)
-    await h.click('Opus 5.6 max')
+    await h.click(OPUS)
     await whole()
-    assert.deepEqual(await list(), ['* Opus 5.6 max', 'GPT 6.3 Astra max'])
+    assert.deepEqual(await list(), ['* ' + OPUS, GPT, 'Connect another chat'])
     // Esc closes the list and not the box, a click elsewhere too, and so does the first letter that he types.
     await h.p.keyboard.press('Escape')
     assert.deepEqual([await list(), await h.shown()], [[], true])
     await until(async () => await h.box(() => innerHeight) === low, 'the box is as low as before')
-    await h.click('Opus 5.6 max')
+    await h.click(OPUS)
     await whole()
     await h.p.keyboard.type('why')
     assert.deepEqual([await list(), await h.box(() => document.querySelector('textarea').value)], [[], 'why'])
-    await h.click('Opus 5.6 max')
-    await h.click('GPT 6.3 Astra max')
+    await h.click(OPUS)
+    await h.click(GPT)
     // It stands there at once, he can write on, and what he had begun is still there.
-    assert.deepEqual([await top(), await list(), await inField()], ['GPT 6.3 Astra max', [], true])
+    assert.deepEqual([await top(), await list(), await inField()], [GPT, [], true])
     h.codex.answer('GPT says so.')
     await h.asks(' is that')
     await h.sees('GPT says so.')
@@ -807,10 +808,10 @@ test('two AIs: he chooses at the top which one he asks, with the mouse or the ke
     for (let n = 0; n < 6 && await h.box(() => !document.activeElement.matches('.who')); n++) { await h.p.keyboard.down('Shift'); await h.p.keyboard.press('Tab'); await h.p.keyboard.up('Shift') }
     await h.p.keyboard.press('Enter')
     await whole()
-    assert.equal(await h.box(() => document.activeElement.textContent.trim()), 'GPT 6.3 Astra max')
+    assert.equal(await h.box(() => document.activeElement.textContent.trim()), GPT)
     await h.p.keyboard.press('ArrowUp')
     await h.p.keyboard.press('Enter')
-    assert.deepEqual([await top(), await inField()], ['Opus 5.6 max', true])
+    assert.deepEqual([await top(), await inField()], [OPUS, true])
     // Now the answer of GPT has its name, and Opus hears what it has said.
     assert.deepEqual(await names(), [['GPT 6.3 Astra max', 'GPT says so.']])
     await h.asks('do you agree?')
@@ -822,25 +823,25 @@ test('two AIs: he chooses at the top which one he asks, with the mouse or the ke
 
     // The Mac is away: he chooses and asks all the same, and it goes to the one that stood there.
     h.s.line.cut()
-    await h.click('Opus 5.6 max')
-    await h.click('GPT 6.3 Astra max')
-    assert.equal(await top(), 'GPT 6.3 Astra max')
+    await h.click(OPUS)
+    await h.click(GPT)
+    assert.equal(await top(), GPT)
     await h.asks('and now?')
     await h.sees('Not sent yet')
-    await h.click('GPT 6.3 Astra max')
-    await h.click('Opus 5.6 max')
+    await h.click(GPT)
+    await h.click(OPUS)
     h.s.line.back()
     await until(() => h.codex.calls().length === 2, 'GPT is asked')
     await until(async () => (await names()).length === 3, 'its answer')
-    assert.deepEqual([await top(), (await names()).at(-1)[0]], ['Opus 5.6 max', 'GPT 6.3 Astra max'])
+    assert.deepEqual([await top(), (await names()).at(-1)[0]], [OPUS, 'GPT 6.3 Astra max'])
     // Another window of his shows the same one, also when it changes.
     const o = await h.again('tab')
     await o.press('corner')
     const there = () => o.box(() => document.querySelector('.who').textContent.trim())
-    await until(async () => await there() === 'Opus 5.6 max', 'the same one there')
-    await o.click('Opus 5.6 max')
-    await o.click('GPT 6.3 Astra max')
-    await until(async () => await top() === 'GPT 6.3 Astra max', 'and here')
+    await until(async () => await there() === OPUS, 'the same one there')
+    await o.click(OPUS)
+    await o.click(GPT)
+    await until(async () => await top() === GPT, 'and here')
     await o.p.close()
     await h.p.bringToFront()
 
@@ -878,4 +879,43 @@ test('two AIs: he chooses at the top which one he asks, with the mouse or the ke
     assert.ok(quick[0].args.join(' ').includes('-m gpt-6.3-astra -c model_reasoning_effort=max'), quick[0].args.join(' '))
     assert.deepEqual([h.codex.queued().length, h.l.out, fs.existsSync(path.join(h.dir, 'programs', 'calls.jsonl'))], [1, opus, false])
   }, { gpt: true, env: { LATEX_LIVE_AGAIN: '500' }, log: 'codex queue Error: the thread cannot be reached' })
+})
+
+test('a project without a chat: nobody answers there until he connects one or takes a new one', async () => {
+  const P = 'https://www.overleaf.com/project/0123456789abcdef01234533'
+  const buttons = h => h.box(() => [...document.querySelectorAll('.box > :not(.head) button')].map(x => x.textContent.trim()))
+  await Promise.all([
+    desk('no chat', async h => {
+      await h.drag('We compare two formats')
+      await h.press('beside')
+      await h.sees('Not connected')
+      assert.deepEqual(await buttons(h), ['Connect a chat', 'New chat · Opus 5.6 max', 'New chat · GPT 6.3 Astra max'])
+      assert.equal(await h.box(() => !!document.querySelector('textarea')), false, 'nothing can be sent')
+      await h.click('Connect a chat')
+      await h.sees('Copied')
+      assert.ok((await h.box(() => document.querySelector('.paste .words').textContent)).endsWith(`in this Overleaf project, ${P}`))
+      // The chat into which he has pasted it connects itself: the box goes on by itself with what he had selected.
+      const l = listener(h.data, ['--overleaf', P, '--name', 'music paper'], { LATEX_LIVE_WHO: 'music', LATEX_LIVE_MODEL: 'Opus 5.6 max' })
+      try {
+        await h.sees('music paper · Opus 5.6 max')
+        await h.asks('is this right?')
+        await until(() => l.out.includes('| is this right?'), 'it has the question')
+        assert.ok(l.out.includes('> We compare two formats'))
+      } finally { l.kill() }
+    }, { listen: false, fresh: false, gpt: true }),
+    desk('no chat, a new one', async h => {
+      await h.drag('We compare two formats')
+      await h.press('beside')
+      h.codex.answer('A new one says so.')
+      await h.click('New chat · GPT 6.3 Astra max')
+      await until(() => h.box(() => document.activeElement === document.querySelector('textarea')), 'he can write')
+      await h.asks('why is it that these two formats are the ones to compare?')
+      await h.sees('A new one says so.')
+      // It stays so, also in another window.
+      const o = await h.again('tab')
+      await o.press('corner')
+      await o.sees('New chat · GPT 6.3 Astra max')
+      await o.p.close()
+    }, { listen: false, fresh: false, gpt: true })
+  ])
 })

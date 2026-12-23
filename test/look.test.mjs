@@ -487,14 +487,15 @@ async function versions (h) {
 }
 
 /** The two AIs that he can choose between. */
+const OPUS = 'Claude · Opus 5.6 max'
 async function choosing (h) {
   const { s } = h
   const list = () => until(() => h.box(() => { const m = document.querySelector('.menu')?.getBoundingClientRect(); return m && m.bottom <= innerHeight }), 'the whole list')
   s.set({ agent: TWO('opus') })
   await h.open('')
-  await h.sees('Opus 5.6 max')
+  await h.sees(OPUS)
   await h.shot('46 two AIs')
-  await h.click('Opus 5.6 max')
+  await h.click(OPUS)
   await list()
   await h.shot('47 the list')
   await h.p.keyboard.press('Escape')
@@ -502,16 +503,16 @@ async function choosing (h) {
   s.set({ two: { gpt: { known: false, on: false } } })
   s.set({ agent: TWO('opus', s.two) })
   await h.open(LONG)
-  await h.click('Opus 5.6 max')
+  await h.click(OPUS)
   await list()
   // The mouse is on the other one.
-  const at = await h.box(() => { const r = [...document.querySelectorAll('.menu-item')].at(-1).getBoundingClientRect(); return [r.left + 60, r.top + 12] })
+  const at = await h.box(() => { const r = [...document.querySelectorAll('.menu-item')].at(-2).getBoundingClientRect(); return [r.left + 60, r.top + 12] })
   const r = await h.part('iframe')
   await h.p.mouse.move(r.x + at[0], r.y + at[1], { steps: 3 })
   await h.shot('48 the list, words selected')
   await h.p.mouse.click(r.x + at[0], r.y + at[1])
   await h.p.mouse.move(2, 2)
-  await until(() => h.box(() => !document.querySelector('.menu') && document.querySelector('.who').textContent.trim() === 'GPT 6.3 Astra max'), 'GPT stands there')
+  await until(() => h.box(() => !document.querySelector('.menu') && document.querySelector('.who').textContent.trim() === 'New chat · GPT 6.3 Astra max'), 'GPT stands there')
   await h.shot('49 GPT chosen, a new one for each question')
   s.two = {}
   s.set({ agent: TWO('gpt') })
@@ -519,7 +520,7 @@ async function choosing (h) {
   await h.click('Earlier questions')
   await until(() => h.box(() => { document.querySelector('.item .open')?.click(); return document.querySelectorAll('.answer').length === 2 }), 'the conversation')
   await h.shot('50 answers of both')
-  await h.click('GPT 6.3 Astra max')
+  await h.click('Codex · GPT 6.3 Astra max')
   await list()
   await h.shot('51 the list over them')
   await h.p.keyboard.press('Escape')
@@ -531,6 +532,23 @@ async function choosing (h) {
   s.set({ agent: TWO('gpt', { opus: { on: false, lost: true } }) })
   await h.sees('Opus 5.6 max is not connected right now.')
   await h.shot('53 a question waits for the other one')
+  // A project that has no chat yet.
+  const no = { known: false, on: false }
+  s.threads = []
+  s.two = { opus: no, gpt: no }
+  s.set({ agent: { ...TWO('opus', s.two), none: true } })
+  await h.p.keyboard.press('Escape')
+  await h.p.keyboard.press('Escape')
+  await h.select('')
+  await h.open(LONG)
+  await h.sees('Not connected')
+  await h.shot('54 no chat yet')
+  await h.click('Connect a chat')
+  await h.sees('Copied')
+  await h.shot('55 what he pastes')
+  s.set({ agent: TWO('opus', { gpt: no }) })
+  await h.sees(OPUS)
+  await h.shot('56 the chat is there')
 }
 
 /** The window of Overleaf is small: only the editor is left of it. */

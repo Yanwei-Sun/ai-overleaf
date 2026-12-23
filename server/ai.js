@@ -571,6 +571,7 @@ export class Line {
     this.last = x.last || 0 // when it asked for messages the last time
     this.sign = Math.max(this.last, x.sign || 0) // when it was heard of the last time, also by an answer
     this.who = x.who || '' // which session it is
+    this.home = x.home || '' // of a thread of Codex: the folder of its account
     this.taken = [] // the projects that another session has now, until it has heard it
     this.saved = 0
     this.poll = null // its open question
@@ -607,7 +608,7 @@ export class Line {
     const other = (name && short(name, 40) !== this.name) || (model && short(model, 60) !== this.model)
     if (name) this.name = short(name, 40)
     if (model) this.model = short(model, 60)
-    if (other || this.sign - this.saved > GRACE / 3) { this.saved = this.sign; try { writeOwn(this.file, JSON.stringify({ name: this.name, model: this.model, last: this.last, sign: this.sign, who: this.who })) } catch {} }
+    if (other || this.sign - this.saved > GRACE / 3) { this.saved = this.sign; try { writeOwn(this.file, JSON.stringify({ name: this.name, model: this.model, last: this.last, sign: this.sign, who: this.who, ...(this.home && { home: this.home }) })) } catch {} }
     this._check()
   }
 

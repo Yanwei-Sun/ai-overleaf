@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GONE, LOST, Line, around } from './ai.js'
 import { ais, program } from './ais.js'
-import { isCodex, queue } from './codex.js'
+import { isCodex, queue, title } from './codex.js'
 import { block, sweep } from '../bridge/block.mjs'
 
 const SAY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bridge', 'say.mjs')
@@ -23,13 +23,17 @@ export class CodexLine extends Line {
 
   get thread () { return this.key.slice(2) }
 
+  /** Under the name that the thread has in his app. */
+  state () { return { ...super.state(), name: title(this.thread, this.home) || this.name } }
+
   get on () { return !this.failed }
   /** It has the question and was not heard of for long. That can be: nobody sees from here whether it still works on it. */
   get lost () { return !this.on || Date.now() - this.sign >= LOST }
   get gone () { return !!this.failed && Date.now() - this.failed > GONE }
 
   /** It answers here from now on. open: what an earlier session has had and not answered: nobody asks for that, so it goes out again. */
-  begin (name, model, open) {
+  begin (name, model, open, home = '') {
+    this.home = home
     this.failed = this.tries = this.saved = 0
     for (const id of open) this.sent?.delete(id)
     this._heard(true, name || 'Codex', model)
@@ -52,7 +56,7 @@ export class CodexLine extends Line {
   async _send () {
     this.sent ||= new Set()
     for (let m; !this.app.overleaf.ended && (m = this._next());) {
-      const wrong = await queue({ cmd: ais(this.app).map(program).find(isCodex) || 'codex', env: around(), thread: this.thread, text: this._text(m) })
+      const wrong = await queue({ cmd: ais(this.app).map(program).find(isCodex) || 'codex', env: { ...around(), ...(this.home && { CODEX_HOME: this.home }) }, thread: this.thread, text: this._text(m) })
       if (wrong) {
         if (!this.failed) console.error('codex queue', wrong.slice(0, 300))
         this.failed ||= Date.now()

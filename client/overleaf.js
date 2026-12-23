@@ -116,11 +116,13 @@ async function listen () {
       for (const t of r.threads) S.threads.set(t.id, { ...t, messages: t.messages.filter(m => m.role !== 'user' || !m.twin), side: t.messages.filter(m => m.role === 'user' && m.twin) })
       for (const id of r.removed) S.threads.delete(id)
       if (S.wrong) again()
+      const nobody = S.agent?.none
       Object.assign(S, { v: r.v, agent: r.agent, name: r.name, newest: r.newest, wrong: null })
       if (choice && (r.v >= choice.v || (r.all && choice.v < Infinity))) choice = null
       n = 0
       ink(r.color)
       changed()
+      if (nobody && !r.agent.none && shown && document.hasFocus()) focusField() // now he can ask
     } catch (e) {
       if (now !== turn || !S.key) return
       const before = S.wrong
@@ -205,6 +207,7 @@ const threads = () => [...S.threads.values()].sort((a, b) => last(b) - last(a))
 function changed () {
   arrived()
   if (view.at === 'thread' && !S.threads.has(real(view.id)) && !out.some(q => real(q.to) === real(view.id))) view = { at: 'new' }
+  if (view.at === 'connect' && !S.agent?.none && chats() !== before) view = { at: 'new' } // the chat is there
   // For new words that he may take in a moment: the texts of then, and whether they have a colour there.
   for (const t of threads().slice(0, 3)) for (const m of t.messages) for (const c of m.changes || []) if (!c.used) { if (c.base) base(c.base).catch(() => {}); if (!paints.has(c.file.path)) paintOf(c.file).catch(() => {}) }
   if (old) renew()
@@ -242,10 +245,10 @@ const chosen = () => ais().find(a => a.id === (choice?.id ?? S.agent.ai)) || S.a
 const askedOf = m => ais().find(a => a.id === (m.ai || MAIN)) || S.agent
 
 let choosing = Promise.resolve() // one after the other: the last one counts
-function choose (id) {
-  if (id !== chosen().id) {
+function choose (id, solo = false) {
+  if (id !== chosen().id || solo) {
     const now = choice = { id, v: Infinity }
-    choosing = choosing.then(() => surely('choose', { ai: id })).then(v => { now.v = v; if (choice === now && S.v >= v) choice = null }, e => { if (choice === now) choice = null; wrong = e.message }).then(changed)
+    choosing = choosing.then(() => surely('choose', { ai: id, ...(solo && { solo }) })).then(v => { now.v = v; if (choice === now && S.v >= v) choice = null }, e => { if (choice === now) choice = null; wrong = e.message }).then(changed)
   }
   changed()
   focusField()
@@ -254,13 +257,14 @@ function choose (id) {
 /** The list of them, below the name at the top. */
 function pick (button, byKey) {
   const all = ais()
-  const el = menu(button, all.map(a => ({ label: [model(a), point(a)], checked: a.id === chosen().id, run: () => choose(a.id) })), { align: 'right', done: () => { box.style.minHeight = '' } })
+  const list = [...all.map(a => ({ label: [title(a), point(a)], checked: a.id === chosen().id, run: () => choose(a.id) })), '-', { label: all.some(a => a.known) ? 'Connect another chat' : 'Connect a chat', run: another }]
+  const el = menu(button, list, { align: 'right', done: () => { box.style.minHeight = '' } })
   if (!el) return
   // The box can be lower than the list: then it grows as long as that is there.
   const top = button.getBoundingClientRect().bottom + 3
   el.style.top = top + 'px'
   box.style.minHeight = Math.ceil(top + el.offsetHeight + 8) + 'px'
-  const items = [...el.querySelectorAll('.menu-item')]
+  const items = [...el.querySelectorAll('.menu-item')].slice(0, all.length)
   items.forEach((x, i) => { x.setAttribute('role', 'menuitemradio'); x.setAttribute('aria-checked', all[i].id === chosen().id) })
   if (byKey) items[all.findIndex(a => a.id === chosen().id)]?.focus()
 }
@@ -775,15 +779,20 @@ async function look (c) {
   throw new Error(MOVED)
 }
 
-async function copy (text, button) {
-  try { await navigator.clipboard.writeText(text) } catch {
+/** Into the clipboard. Is it there? */
+async function clip (text) {
+  try { await navigator.clipboard.writeText(text); return true } catch {
     const t = h('textarea', { style: { position: 'fixed', opacity: '0' } })
     t.value = text
     document.body.append(t)
     t.select()
-    document.execCommand('copy')
+    const done = document.execCommand('copy')
     t.remove()
+    return done
   }
+}
+async function copy (text, button) {
+  await clip(text)
   fill(button, 'Copied')
   setTimeout(() => fill(button, 'Copy'), 1800)
 }
@@ -881,6 +890,8 @@ function change (both, check) {
 const called = a => a && a.id !== chosen().id ? model(a) : 'The AI'
 /** Which model answers here: that of the session that is connected, or a new one for each question. */
 const model = a => a?.known ? a.model || a.name : a?.other || ''
+/** What stands at the top: the chat that answers here, by its name, and the model. */
+const title = a => a?.known ? [a.name, a.model].filter(Boolean).join(' · ') : a?.other ? 'New chat · ' + a.other : ''
 /** Its point: green while it is connected. One that is new for each question has none. */
 const point = a => a.known ? h('i', { class: a.on ? 'on' : '' }) : null
 /** Above an answer that does not come from the one that stands at the top. */
@@ -926,13 +937,31 @@ function spot (t) {
   return stay('spot', h('div.where.spot', h('span.grow', [m.file.name, m.line && 'line ' + m.line].filter(Boolean).join(', ')), h('button.link', { type: 'button', onclick: () => run(inTurn(() => look(c))) }, 'Show')))
 }
 
-/** Which AI answers here. If there are several he can choose. */
+/** Which chat answers here; he can choose another one. */
 function who () {
   const a = chosen()
-  if (!model(a)) return null
-  if (ais().length < 2) return h('span.who', point(a), model(a))
-  return h('button.who', { type: 'button', class: document.querySelector('.menu') ? 'open' : null, 'aria-haspopup': 'menu', onclick: e => pick(e.currentTarget, !e.detail) }, point(a), h('span', model(a)), icon('chevron-down', 13))
+  if (!title(a)) return null
+  if (S.agent.none) return h('span.who', 'Not connected')
+  return h('button.who', { type: 'button', class: document.querySelector('.menu') ? 'open' : null, 'aria-haspopup': 'menu', onclick: e => pick(e.currentTarget, !e.detail) }, point(a), h('span', title(a)), icon('chevron-down', 13))
 }
+
+// ---- a project that has no chat yet, or gets another one ---------------------------------------------------------------------------
+
+/** What he gives to the chat that shall answer here. Its skill knows the rest. The name of the project is not in it: others can write that. */
+const invite = () => `Use the skill overleaf-ask-claude: from now on you answer what I ask with "Ask AI" in this Overleaf project, https://www.overleaf.com/project/${S.project.id}`
+const chats = () => JSON.stringify(ais().map(a => a.known && a.name + a.model))
+let before = '' // which chats were connected when he wanted another one
+let copied = false
+function another () {
+  before = chats()
+  copied = false
+  view = { at: 'connect' }
+  copyWords()
+  draw(true)
+}
+async function copyWords () { copied = await clip(invite()); if (view.at === 'connect') draw() }
+/** Nobody answers here yet: he says who shall. */
+const choices = () => stay('choices', h('div.choices', h('button.btn.primary', { type: 'button', onclick: another }, 'Connect a chat'), ais().map(a => h('button.btn', { type: 'button', onclick: () => choose(a.id, true) }, title(a)))))
 
 /** The words that it is about, in one line; the box is moved with it. bare: nothing else, while this computer is not connected. */
 function head (words, { back = false, bare = false } = {}) {
@@ -967,6 +996,7 @@ const kept = () => tell({ type: 'keep', on: !!draft.trim() || view.at === 'threa
 
 const writing = h('div.ask', field)
 function ask (reply) {
+  if (S.agent?.none) return choices()
   field.placeholder = reply ? 'Reply' : 'Ask AI'
   if (field.value !== draft) field.value = draft
   const words = view.at === 'new' && context?.selection
@@ -995,6 +1025,8 @@ function draw (down = false) {
   let after = null
   if (alone) {
     children(box, stay('head', head('Connect this computer', { bare: true })), S.wrong && !C.code ? null : stay('connect', h('div.connect', h('div.number', C.code || '\u00a0'), h('div', C.code ? `Type this number in your ${C.ai} chat.` : '\u00a0'))), note)
+  } else if (view.at === 'connect') {
+    children(box, stay('head', head('Connect a chat', { back: true, bare: true })), stay('paste', h('div.paste', h('div', 'Paste this into the chat that should answer here:'), h('div.words', invite()), h('div.row', h('span.grow'), h('button.btn', { type: 'button', onclick: copyWords }, copied ? 'Copied' : 'Copy')))), note)
   } else if (view.at === 'list') {
     const items = threads().filter(t => !view.check || unkept(t).length).map(t => {
       const m = t.messages.find(m => m.role === 'user') || t.messages[0]

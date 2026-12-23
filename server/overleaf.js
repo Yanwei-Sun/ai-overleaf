@@ -152,6 +152,7 @@ export class Overleaf {
   // of that kind answers. So it does when that session has not been there for a day; the one of this editor's papers is waited
   // for. p.line: the key of the line of the first AI, as it was when there was only that one; p.lines: those of the others.
   // p.ai: which one he has chosen. A question keeps the AI that it was for (m.ai; without it the first one).
+  // p.solo: he has said that new ones shall answer here. Without that, and without a session, nobody does: he chooses first (_none).
 
   _key (p, ai = MAIN) { const key = ai === MAIN ? p.line : p.lines?.[ai]; return typeof key === 'string' ? key : null }
   _bind (p, ai, key) {
@@ -192,9 +193,9 @@ export class Overleaf {
    * project stays with the session that has it until that one gives it back or has been away for a day; take: it comes here
    * at once, and the other one hears it. The result has the key of the line for listen().
    * ai: which of his AIs it is; without it the model of the session says so. codex: it is this thread of the Codex app, and the
-   * questions are put into it.
+   * questions are put into it. home: the folder of its account, if it is not the usual one.
    */
-  connect ({ projects, chat = false, take = false, who = '', name = '', model = '', ai = '', codex = '' } = {}) {
+  connect ({ projects, chat = false, take = false, who = '', name = '', model = '', ai = '', codex = '', home = '' } = {}) {
     const list = [...new Set((Array.isArray(projects) ? projects : []).slice(0, 50).map(x => this._which(x)))]
     if (!list.length) throw new Error('Which project?')
     if (codex) codex = CodexLine.key(codex)
@@ -214,6 +215,7 @@ export class Overleaf {
         if (other && !take && (other.on || other.who)) return { ...is, ...other.whose() }
         this._leave(p, ai, key, who)
         this._bind(p, ai, key)
+        delete p.solo // when this session has gone one day, he chooses again
         this._save(p)
         if (other) other.lose({ id: newId('n'), kind: 'gone', why: 'taken', t: Date.now(), project: is, text: short(name, 40) || 'another session' })
         return { ...is, fresh: true }
@@ -223,7 +225,7 @@ export class Overleaf {
     if (codex && r.projects.some(p => !p.with)) {
       const open = this._all().filter(({ p, m }) => (m.ai || MAIN) === ai && isOpen(m) && r.projects.some(x => x.id === p.id && x.fresh))
       for (const { p, t, m } of open) { m.state = 'sent'; delete m.doing; this._save(p, t) }
-      here.begin(name, model, open.map(x => x.m.id))
+      here.begin(name, model, open.map(x => x.m.id), typeof home === 'string' && path.isAbsolute(home) && fs.existsSync(path.join(home, 'sessions')) ? home : '')
     }
     return r
   }
@@ -257,7 +259,7 @@ export class Overleaf {
     p.notes = p.notes.filter(n => !left.includes(n))
     this._save(p)
     line?.lose({ id: newId('n'), kind: 'gone', why: 'freed', t: Date.now(), project: { id: p.id, name: p.name } }, left) // it may have been another session that did this
-    return { id: p.id, name: p.name, ...(ais(this.app).length > 1 ? { other: another(ais(this.app).find(a => a.id === ai)) } : {}) }
+    return { id: p.id, name: p.name, none: this._none(p), ...(ais(this.app).length > 1 ? { other: another(ais(this.app).find(a => a.id === ai)) } : {}) }
   }
 
   /**
@@ -277,8 +279,8 @@ export class Overleaf {
   }
 
   list () {
-    const has = (p, ai) => ({ session: this._line(p, ai)?.name ?? null, on: !!this._line(p, ai)?.on })
-    return [...this.projects.values()].map(p => ({ id: p.id, name: p.name, ...has(p), version: p.version || '', twins: p.twins || [], others: this._bound(p).filter(ai => ai !== MAIN).map(ai => ({ ai, model: this._line(p, ai)?.model || '', ...has(p, ai) })) }))
+    const has = (p, ai) => ({ session: this._line(p, ai)?.state().name ?? null, on: !!this._line(p, ai)?.on })
+    return [...this.projects.values()].map(p => ({ id: p.id, name: p.name, ...has(p), none: this._none(p), version: p.version || '', twins: p.twins || [], others: this._bound(p).filter(ai => ai !== MAIN).map(ai => ({ ai, model: this._line(p, ai)?.model || '', ...has(p, ai) })) }))
   }
 
   // Every change has a number; a page that waits gets what is newer than the last one that it has seen.
@@ -341,14 +343,20 @@ export class Overleaf {
   _agent (p) {
     const all = this._ais(p).map(ai => ({ id: ai.id, ...(this._line(p, ai.id)?.state() || { known: false, on: false }), other: another(ai) }))
     const { id, ...is } = all.find(a => a.id === p.ai) || all[0]
-    return { ...is, ai: id, ais: all }
+    return { ...is, ai: id, ais: all, ...(this._none(p) ? { none: true } : {}) }
   }
 
-  /** From now on this one answers here, until he chooses another one: on all his computers. The number of this change. */
-  choose ({ project, ai } = {}) {
+  /** Nobody answers in this project yet: no session of his is connected, and he has not said that new ones shall answer. */
+  _none (p) { return !p.solo && !this.app.settings.aiNew && !ais(this.app).some(ai => this._line(p, ai.id)?.known) }
+
+  /**
+   * From now on this one answers here, until he chooses another one: on all his computers. solo: a new one for each question
+   * may do it, as long as no session is connected. The number of this change.
+   */
+  choose ({ project, ai, solo = false } = {}) {
     const p = this._project(project)
     if (!ais(this.app).some(a => a.id === ai)) throw new Error('There is no such AI.')
-    if (p.ai !== ai) { p.ai = ai; this._save(p) }
+    if (p.ai !== ai || (solo && !p.solo)) { p.ai = ai; if (solo) p.solo = true; this._save(p) }
     return p.v
   }
 
@@ -387,6 +395,7 @@ export class Overleaf {
     // Sent once more, because the line broke before the page heard that it had arrived.
     const was = key && all.find(x => x.p === p && x.m.key === key)
     if (was) return { thread: was.t.id, id: was.m.id, base: was.m.base }
+    if (this._none(p)) throw new Error('No AI is connected to this project yet.')
     if (all.filter(x => x.p === p && isOpen(x.m)).length >= OPEN || all.filter(x => Date.now() - x.m.t < 864e5).length >= DAY) throw new Error('There are too many questions at the moment.')
     let t = thread ? p.threads.find(t => t.id === thread) : null
     if (thread && !t) throw new Error('This conversation does not exist any more.')

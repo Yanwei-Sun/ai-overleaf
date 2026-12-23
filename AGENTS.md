@@ -16,10 +16,10 @@ All commands below run in the folder of this project on the computer with the se
 
 ## Connect this session to a project
 
-A session is a chat with an AI, such as this one. Connect it only when the user wants it to answer there. Without a session, a new AI answers each question. Short requests about selected words ("explain", "fix the grammar") go to a new AI in any case.
+A session is a chat with an AI, such as this one. Connect it only when the user wants it to answer there. Each project is connected by itself: never connect another one on your own. Without a session nobody answers in a project, until the user connects a chat there or takes a new AI for each question. Short requests about selected words ("explain", "fix the grammar") go to a new AI in any case.
 
 ```sh
-node bridge/projects.mjs      # the projects in which the button was used, and who answers there ("-": a new AI each time)
+node bridge/projects.mjs      # the projects in which the button was used, and who answers there ("-": nobody yet, "new": a new AI each time)
 ```
 
 `<project>` is the address `https://www.overleaf.com/project/...`, or the exact name once the button was used there. The address is better: two projects can have the same name.
@@ -27,7 +27,7 @@ node bridge/projects.mjs      # the projects in which the button was used, and w
 - **With a tool that reports lines as they come (Monitor in Claude Code):** start this with the longest time that the tool allows, and again each time it ends. Questions that come in between are kept.
 
   ```sh
-  while true; do node bridge/listen.mjs --name "Claude (my paper)" --overleaf <project> 2>&1; sleep 20; done
+  while true; do node bridge/listen.mjs --name "my paper" --overleaf <project> 2>&1; sleep 20; done
   ```
 
 - **A thread of the Codex app** need not wait for anything. The server puts each question into it, with `codex queue`:
@@ -121,7 +121,7 @@ The button must have the same address in it: `./install.sh <address>`. For the s
 
 It does not bring itself up to date: `git pull && npm ci && npm run build`, then start it again.
 
-In a project without a session, the server starts a program for each question. `data/settings.json` says which one: `aiCommand` with `aiModel` and `aiEffort`, which is `claude` or any other program that reads the question from its input and prints the answer. `ais` lists what the user can choose in the box. `opus` stands for that command; every other one is shown only if its program is on this computer:
+In a project without a session, once the user has chosen "New chat" there (or everywhere, with `"aiNew": true`), the server starts a program for each question. `data/settings.json` says which one: `aiCommand` with `aiModel` and `aiEffort`, which is `claude` or any other program that reads the question from its input and prints the answer. `ais` lists what the user can choose in the box. `opus` stands for that command; every other one is shown only if its program is on this computer:
 
 ```json
 "ais": [{ "id": "opus" }, { "id": "gpt", "command": "codex exec", "model": "gpt-6.3-astra", "effort": "max", "quick": "max" }]

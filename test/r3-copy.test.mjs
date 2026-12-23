@@ -24,7 +24,7 @@ function paper (id, files) {
 let n = 0
 function program () {
   const data = path.join(base, 'data' + ++n)
-  const o = new Overleaf({ data, settings: { name: 'Morgan', aiCommand: '/usr/bin/false' }, projects: new Map(), online: { address: '' } })
+  const o = new Overleaf({ data, settings: { name: 'Morgan', aiCommand: '/usr/bin/false', aiNew: true }, projects: new Map(), online: { address: '' } })
   const log = []
   return { o, log, there: (id, name = '') => path.join(o.dir, id, name),
     /** Fetches it as when he asks or opens the box; ten minutes after a failure. */

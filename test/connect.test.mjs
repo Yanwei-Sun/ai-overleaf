@@ -68,7 +68,7 @@ test('a new computer gets the key only when he has said its number on the Mac', 
   const port = await free()
   const root = project('connect', { 'main.tex': 'x\n' })
   const command = standIn(path.join(path.dirname(root), 'my programs'))
-  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command }, env: { LATEX_LIVE_OUTSIDE: String(port) } })
+  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command, aiNew: true }, env: { LATEX_LIVE_OUTSIDE: String(port) } })
   await s.api('online.set', { on: true, address: HERE })
   const { key } = await s.api('ask.key')
   const post = (where, o = {}, headers = {}) => fetch(`http://127.0.0.1:${port}${where}`, { method: 'POST', redirect: 'manual', headers: { Origin: HERE, 'User-Agent': CHROME, ...headers }, body: JSON.stringify(o) })

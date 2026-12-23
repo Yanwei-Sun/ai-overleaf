@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { parse } from '../server/overleaf.js'
@@ -27,7 +28,7 @@ async function desk (name, { times = '90000,180000', settings = {}, more = {}, g
   const codex = gpt && codexIn(path.join(path.dirname(root), "Codex's programs"))
   if (gpt) settings = { aiModel: 'claude-opus-5-6', aiEffort: 'max', ais: [{ id: 'opus' }, codex.ai], ...settings }
   const env = { LATEX_LIVE_OUTSIDE: String(port), LATEX_LIVE_AGENT: times, ...(gpt ? { CODEX_HOME: codex.home } : {}), ...more }
-  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command, ...settings }, env })
+  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command, aiNew: true, ...settings }, env })
   await s.api('online.set', { on: true, address: HERE })
   const { key, address } = await s.api('ask.key')
   assert.equal(address, HERE)
@@ -490,7 +491,7 @@ test('a session gives a project back: what is still open goes to a new Claude, a
   await l.kill()
   assert.match(projects(), new RegExp(`^${P.id}  \\S.*  ${P.name}\\n$`))
   assert.equal(projects('--free', P.name), `A new AI answers in "${P.name}" from now on.\n`)
-  assert.equal(projects(), `${P.id}  -  ${P.name}\n`)
+  assert.equal(projects(), `${P.id}  new  ${P.name}\n`)
   await wait(async () => (await f.thread(one.thread)).messages.length === 2, 'the open one is answered')
   const two = await f.send('and this?')
   await wait(async () => (await f.thread(two.thread)).messages.length === 2, 'the next one as well')
@@ -1133,4 +1134,84 @@ test('two versions of one paper in two folders: a change goes into both; where t
   assert.equal((await set(P.id, 'none')).out, '"A paper & notes": no two versions.\n')
   await f.stop()
   fs.rmSync(base, { recursive: true, force: true })
+})
+
+test('a project without a session: nobody answers there until he says who', async () => {
+  const f = await desk('overleaf nobody', { gpt: true, settings: { aiNew: false } })
+  const list = () => projects(f.s.data, []).out.trim()
+  assert.equal((await f.agent()).none, true)
+  await assert.rejects(f.send('Why two formats?'), /No AI is connected to this project yet/)
+  await assert.rejects(f.send('Fix the grammar.', { quick: true }), /No AI is connected to this project yet/)
+  assert.deepEqual([(await f.all()).length, f.command.calls().length], [0, 0])
+  // He takes a new one: from now on it answers, also after a new start.
+  await f.ask('choose', { ai: 'opus', solo: true })
+  await f.again()
+  assert.equal((await f.agent()).none, undefined)
+  f.command.answer('A new one.')
+  const { thread } = await f.send('Why two formats?')
+  await wait(async () => (await f.thread(thread)).messages.length === 2, 'its answer')
+  // A session is connected, and gives the project back: then he chooses again.
+  const l = await listening(f, '--name', 'music paper')
+  assert.deepEqual([(await f.agent()).ais.map(a => a.name), (await f.agent()).none], [['music paper', undefined], undefined])
+  await l.kill()
+  const r = projects(f.s.data, ['--free', P.id], as('one'))
+  assert.equal(r.code, 0)
+  assert.match(r.out, /^Nobody answers in "A paper & notes" now, until he connects a chat there or takes a new one\.\n$/)
+  assert.equal((await f.agent()).none, true)
+  assert.match(list(), /^0123456789abcdef01234533  -  A paper & notes/)
+  await assert.rejects(f.send('And now?'), /No AI is connected/)
+  await f.stop()
+})
+
+test('a thread of Codex has the name that it has in his app, and is opened there if a question waits in it', async () => {
+  const T = '0199a213-81c0-7800-8aa1-bbab2a035a53'
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'open '))
+  const opener = path.join(dir, 'open')
+  fs.writeFileSync(opener, `#!/bin/sh\necho "$@" >> '${dir}/opened'\n`, { mode: 0o755 })
+  const f = await desk('overleaf codex app', { gpt: true, more: { LATEX_LIVE_OPEN: opener } })
+  const index = (...names) => fs.writeFileSync(path.join(f.codex.home, 'session_index.jsonl'), names.map(n => JSON.stringify({ id: T, thread_name: n }) + '\n').join('') + 'no json\n')
+  const opened = () => { try { return fs.readFileSync(path.join(dir, 'opened'), 'utf8') } catch { return '' } }
+  f.codex.thread(T)
+  index('First name', 'music')
+  assert.equal(projects(f.s.data, ['--connect', P.id, '--ai', 'gpt', '--codex', T], { CODEX_HOME: f.codex.home }).code, 0)
+  const name = async () => (await f.agent()).ais.find(a => a.id === 'gpt').name
+  assert.equal(await name(), 'music')
+  index('music', 'music paper')
+  assert.equal(await name(), 'music paper')
+  // The app has taken the message: nothing is opened. It has not: the thread is opened, behind his window.
+  const db = path.join(f.codex.home, 'queue_1.sqlite')
+  const sql = s => execFileSync('/usr/bin/sqlite3', [db, s])
+  sql('create table queued_items (id text)')
+  const id = n => `01a2a540-812c-7112-8180-31581073${n}`
+  f.codex.says(`Queued message ${id('0001')} for thread ${T}.`)
+  await f.send('Is it there?', { ai: 'gpt' })
+  await wait(() => f.codex.queued().length === 1, 'it has arrived')
+  await sleep(3600)
+  assert.equal(opened(), '')
+  sql(`insert into queued_items values ('${id('0002')}')`)
+  f.codex.says(`Queued message ${id('0002')} for thread ${T}.`)
+  await f.send('And now?', { ai: 'gpt' })
+  await wait(() => opened() !== '', 'the thread is opened')
+  assert.equal(opened(), `-g codex://threads/${T}\n`)
+
+  // A thread of his other account: with its name, and the question goes there. It is not opened: the address would go to the first one.
+  const U = '0199a213-81c0-7800-8aa1-bbab2a035a54'
+  const second = path.join(dir, 'second account')
+  const day = path.join(second, 'sessions', '2026', '12', '23')
+  fs.mkdirSync(day, { recursive: true })
+  fs.writeFileSync(path.join(day, `rollout-2026-12-23T10-00-00-${U}.jsonl`), JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-6.3-astra', effort: 'max' } }).replace('"turn_context"', '"turn_context"') + '\n')
+  fs.writeFileSync(path.join(second, 'session_index.jsonl'), JSON.stringify({ id: U, thread_name: 'another paper' }) + '\n')
+  sql(`insert into queued_items values ('${id('0003')}')`)
+  f.codex.says(`Queued message ${id('0003')} for thread ${U}.`)
+  assert.equal(projects(f.s.data, ['--connect', P.id, '--ai', 'gpt', '--codex', U, '--take'], { CODEX_HOME: second }).code, 0)
+  assert.equal(await name(), 'another paper')
+  await f.send('And there?', { ai: 'gpt' })
+  await wait(() => f.codex.queued().some(([t, text]) => t === U && text.includes('| And there?')), 'it is there')
+  const homes = () => fs.readFileSync(path.join(path.dirname(f.codex.ai.command.match(/^"?(.*\/codex)/)[1]), 'queue.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(x => [x.args[2], x.home])
+  assert.deepEqual(homes().filter(([t]) => t === U).map(([, h]) => h).filter((h, i, all) => all.indexOf(h) === i), [second])
+  await f.again()
+  assert.equal(await name(), 'another paper', 'also after a new start')
+  await sleep(3300)
+  assert.equal(opened(), `-g codex://threads/${T}\n`)
+  await f.stop()
 })

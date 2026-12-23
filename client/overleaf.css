@@ -44,6 +44,7 @@ button.who .icon { flex: none; width: 13px; height: 13px; margin-left: -3px; }
 .menu-item { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 9px 0 6px; border: 0; border-radius: 6px; background: none; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer; }
 .menu-item:hover, .menu:not(:hover) .menu-item:focus { background: var(--hover); }
 .menu-item:focus { outline: none; }
+.menu-line { height: 1px; margin: 4px 6px; background: var(--line); }
 .menu-check { flex: none; width: 14px; }
 .menu-check .icon { width: 14px; height: 14px; color: var(--soft); }
 .menu-label { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
@@ -116,6 +117,12 @@ del + ins { margin-left: 3px; }
 /* One green button: that for all changes, or that of the newest answer. */
 .answer > .row ~ .change .primary, .answer:has(~ .answer .change) .primary { background: var(--bg); border-color: var(--field-line); color: inherit; }
 .answer > .row ~ .change .primary:hover, .answer:has(~ .answer .change) .primary:hover { background: var(--hover); }
+
+/* A project that has no chat yet. */
+.choices { display: flex; flex-direction: column; gap: 7px; padding: 12px; }
+.choices .btn { height: 32px; }
+.paste { display: flex; flex-direction: column; gap: 9px; padding: 12px; }
+.paste .words { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--hover); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 
 /* The first time on a computer. */
 .connect { padding: 14px 16px 20px; text-align: center; }

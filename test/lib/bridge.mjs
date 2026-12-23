@@ -103,8 +103,8 @@ const note = (file, x) => fs.appendFileSync(dir + '/' + file, JSON.stringify(x) 
 if (args[0] === 'queue') {
   if (fs.existsSync(dir + '/slow')) await new Promise(resolve => setTimeout(resolve, 700))
   if (fs.existsSync(dir + '/broken')) { note('refused.jsonl', args); console.error('Something before.\\nError: the thread cannot be reached'); process.exit(1) }
-  note('queue.jsonl', { args, id: process.env.CODEX_THREAD_ID ?? null })
-  console.log('Queued.')
+  note('queue.jsonl', { args, id: process.env.CODEX_THREAD_ID ?? null, home: process.env.CODEX_HOME ?? null })
+  console.log(fs.existsSync(dir + '/says') ? fs.readFileSync(dir + '/says', 'utf8') : 'Queued.')
 } else {
   let input = ''
   process.stdin.on('data', d => { input += d }).on('end', async () => {
@@ -138,6 +138,8 @@ if (args[0] === 'queue') {
     queued: () => lines('queue.jsonl').map(({ args }) => [args[args.indexOf('--thread') + 1], args[args.indexOf('--message') + 1]]),
     raw: () => lines('queue.jsonl'),
     refused: () => lines('refused.jsonl').length,
+    /** What `codex queue` prints. */
+    says: s => fs.writeFileSync(path.join(folder, 'says'), s),
     is: (state, on) => { const x = path.join(folder, state); if (on) fs.writeFileSync(x, ''); else fs.rmSync(x, { force: true }) },
     thread (id, model = 'gpt-6.3-astra', effort = 'max') {
       const d = path.join(home, 'sessions', '2026', '12', '22')
@@ -158,7 +160,7 @@ export function projects (data, args, env = {}) {
 export async function desk (name, { text, times = '90000,180000', env = {}, settings = {} }) {
   const root = project(name, { 'main.tex': text, 'ref.bib': '@article{a, title={A}}\n' })
   const command = standIn(path.join(path.dirname(root), 'my programs & more'))
-  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command, ...settings }, env: { LATEX_LIVE_AGENT: times, ...env } })
+  const s = await start(root, { settings: { name: 'Morgan', aiCommand: command.command, aiNew: true, ...settings }, env: { LATEX_LIVE_AGENT: times, ...env } })
   const w = await window(s)
   const last = (ev, kind) => f.w.events.filter(e => e.ev === ev && (!kind || e.d.kind === kind)).at(-1)?.d
   const f = {

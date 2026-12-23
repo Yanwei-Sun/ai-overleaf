@@ -32,7 +32,12 @@ Or by hand:
 
 ## Connect an AI to a paper
 
-At the top of the box you choose who answers in this paper, for example "Opus 5.6 max" or "GPT 6.3 Astra max". Normally that is a new AI for each question. A chat that knows the paper can answer instead. Say there, on the computer with the server:
+Each Overleaf project has its own connection. In a project without one the box says "Not connected", and nobody answers there until you choose:
+
+- **Connect a chat:** a chat that knows the paper answers. The box copies a sentence with the address of the project. Paste it into that chat, on the computer with the server.
+- **New chat:** a new AI answers each question.
+
+The top of the box shows which chat answers, for example "my paper · Opus 5.6 max", and you can change it there. If your chat does not know the skill in that sentence, say instead:
 
 > Read AGENTS.md in the folder ai-overleaf, and answer my questions in the Overleaf project https://www.overleaf.com/project/…
 
@@ -40,13 +45,13 @@ It then runs one of these:
 
 ```sh
 # Claude Code (in its Monitor tool)
-while true; do node bridge/listen.mjs --name "Claude (my paper)" --overleaf https://www.overleaf.com/project/… 2>&1; sleep 20; done
+while true; do node bridge/listen.mjs --name "my paper" --overleaf https://www.overleaf.com/project/… 2>&1; sleep 20; done
 
 # Codex
 node bridge/projects.mjs --connect https://www.overleaf.com/project/… --codex $CODEX_THREAD_ID
 ```
 
-Short requests such as "explain" or "fix grammar" always go to a new AI.
+Short requests such as "explain" or "fix grammar" always go to a new AI, because it answers in seconds.
 
 ## Updates
 

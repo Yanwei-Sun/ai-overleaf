@@ -70,11 +70,49 @@ function why (s) {
  * Puts a message into a thread of the Codex app, and that wakes it. The result: null, or why it did not work. There is no shell
  * between: the whole message is one argument, whatever stands in it.
  */
-export function queue ({ cmd, env, thread, text, patience = 60000 }) {
-  return new Promise(resolve => {
+export async function queue ({ cmd, env, thread, text, patience = 60000 }) {
+  const { wrong, said } = await run({ cmd, env, args: ['queue', '--thread', thread, '--message', text], patience })
+  if (!wrong && home(env) === home()) load(thread, /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(said)?.[0], env)
+  return wrong
+}
+
+const home = env => env?.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
+
+// The app reads such a message only in a thread that it has open, and after a new start it has none open. If the message still
+// waits after a moment, the app opens the thread, behind the window that he has in front. An address like that opens the usual
+// account only: a thread of another one waits until he opens it.
+function load (thread, id, env) {
+  if (!id || process.platform !== 'darwin') return
+  setTimeout(async () => {
+    try {
+      const f = fs.readdirSync(home(env)).filter(n => /^queue_\d+\.sqlite$/.test(n)).map(n => path.join(home(env), n)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
+      const { wrong, said } = f ? await run({ cmd: '/usr/bin/sqlite3', args: ['-readonly', f, `select count(*) from queued_items where id = '${id}'`], patience: 5000 }) : {}
+      if (!wrong && said?.trim() === '1') await run({ cmd: process.env.LATEX_LIVE_OPEN || '/usr/bin/open', args: ['-g', 'codex://threads/' + thread], patience: 10000 })
+    } catch (e) { console.error('codex thread', e.message) }
+  }, 3000).unref()
+}
+
+/** The name of a thread in his Codex app, as it is now. */
+const names = new Map() // file -> { time, of }
+export function title (thread, account = '') {
+  try {
+    const f = path.join(account || home(), 'session_index.jsonl')
+    const time = fs.statSync(f).mtimeMs
+    if (names.get(f)?.time !== time) {
+      const of = new Map()
+      for (const s of fs.readFileSync(f, 'utf8').split('\n')) try { const x = JSON.parse(s); if (typeof x?.thread_name === 'string') of.set(x.id, x.thread_name) } catch {}
+      names.set(f, { time, of })
+    }
+    return names.get(f).of.get(thread) || ''
+  } catch { return '' }
+}
+
+function run ({ cmd, args, env, patience }) {
+  return new Promise(done => {
     let said = ''
+    const resolve = wrong => done({ wrong, said })
     let p
-    try { p = spawn(cmd, ['queue', '--thread', thread, '--message', text], { env, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { resolve(e.message); return }
+    try { p = spawn(cmd, args, { ...(env && { env }), stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { resolve(e.message); return }
     const timer = setTimeout(() => { p.kill('SIGKILL'); resolve('It takes too long.') }, patience)
     for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', d => { said = (said + d).slice(-2000) })
     p.on('error', e => { clearTimeout(timer); resolve(e.message) })
