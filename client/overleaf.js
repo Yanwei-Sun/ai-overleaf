@@ -257,7 +257,7 @@ function choose (id, solo = false) {
 /** The list of them, below the name at the top. */
 function pick (button, byKey) {
   const all = ais()
-  const list = [...all.map(a => ({ label: [title(a), point(a)], checked: a.id === chosen().id, run: () => choose(a.id) })), '-', { label: all.some(a => a.known) ? 'Connect another chat' : 'Connect a chat', run: another }]
+  const list = [...all.map(a => ({ label: [title(a), point(a)], checked: a.id === chosen().id, run: () => choose(a.id, !a.known) })), '-', { label: all.some(a => a.known) ? 'Connect another chat' : 'Connect a chat', run: another }]
   const el = menu(button, list, { align: 'right', done: () => { box.style.minHeight = '' } })
   if (!el) return
   // The box can be lower than the list: then it grows as long as that is there.

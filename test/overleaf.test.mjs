@@ -53,7 +53,7 @@ async function desk (name, { times = '90000,180000', settings = {}, more = {}, g
 }
 /** A session for this project, as he connects one. who: which session it is. */
 const as = who => ({ LATEX_LIVE_WHO: who })
-const listening = async (f, ...args) => { const l = listener(f.s.data, ['--overleaf', P.id, ...args], as('one')); await wait(async () => (await f.ask('wait', { wait: 0 })).agent.on, 'connected'); return l }
+const listening = async (f, ...args) => { const l = listener(f.s.data, ['--overleaf', P.id, ...args], as('one')); await wait(async () => (await f.ask('wait', { wait: 0 })).agent.ais[0].on, 'connected'); return l }
 const ids = l => [...l.out.matchAll(/^LaTeX Live overleaf message (\w+) from /gm)].map(m => m[1])
 
 // What a new one is asked, without the random part in the names of the tags.
@@ -809,10 +809,10 @@ test('with one AI, or without the program of the other, there is nothing to choo
 test('two sessions in one project: Opus listens, and the questions for GPT go into a thread of the Codex app', async () => {
   const f = await desk('overleaf two sessions', { gpt: true })
   const l = await listening(f, '--model', 'Opus 5.6 max')
-  // As it is today in his data: nothing in it says which AI this session is.
+  // As it is today in his data: this session has the first place, without a word on which AI it is; he asks it now.
   const p = () => JSON.parse(fs.readFileSync(path.join(f.s.data, 'overleaf', P.id + '.json'), 'utf8'))
   assert.match(p().line, /^s/)
-  assert.deepEqual([p().lines, p().ai], [undefined, undefined])
+  assert.deepEqual([p().lines, p().ai], [undefined, 'opus'])
 
   assert.match(setUp(f, '--connect', P.id, '--ai', 'gpt', '--codex', T).err, /no thread with the number/)
   f.codex.thread(T)
@@ -821,7 +821,8 @@ test('two sessions in one project: Opus listens, and the questions for GPT go in
   assert.match(setUp(f, '--connect', P.name, '--codex', T).out, /already\.\n$/)
   let a = await f.agent()
   assert.deepEqual(a.ais.map(a => [a.id, a.known, a.on, a.model]), [['opus', true, true, 'Opus 5.6 max'], ['gpt', true, true, 'GPT 6.3 Astra max']])
-  assert.equal(a.ai, 'opus')
+  assert.equal(a.ai, 'gpt', 'the one that he has connected last')
+  await f.ask('choose', { ai: 'opus' })
   assert.deepEqual(setUp(f).out.split('\n'), [`${P.id}  Claude  ${P.name}`, `${' '.repeat(24)}  Codex  GPT 6.3 Astra max`, ''])
 
   // Each question goes to its own one, and only there. His words can look like anything.
@@ -1141,9 +1142,14 @@ test('a project without a session: nobody answers there until he says who', asyn
   const list = () => projects(f.s.data, []).out.trim()
   assert.equal((await f.agent()).none, true)
   // What the chat reads that he connects, and on which computer it must be.
+  const file = path.join(f.s.data, 'how to.md')
+  fs.writeFileSync(file, 'x')
+  await f.s.api('settings.set', { aiGuide: file })
   const { guide, computer } = await f.ask('wait', { wait: 0 })
-  assert.match(fs.readFileSync(guide, 'utf8'), /^# For AI agents\n[^]*--connect <project> --codex/)
+  assert.equal(guide, file)
   assert.ok(computer)
+  await f.s.api('settings.set', { aiGuide: '/nowhere/how to.md' })
+  assert.match((await f.ask('wait', { wait: 0 })).guide, /^$|\/AGENTS\.md$/)
   await assert.rejects(f.send('Why two formats?'), /No AI is connected to this project yet/)
   await assert.rejects(f.send('Fix the grammar.', { quick: true }), /No AI is connected to this project yet/)
   assert.deepEqual([(await f.all()).length, f.command.calls().length], [0, 0])
@@ -1164,6 +1170,30 @@ test('a project without a session: nobody answers there until he says who', asyn
   assert.equal((await f.agent()).none, true)
   assert.match(list(), /^0123456789abcdef01234533  -  A paper & notes/)
   await assert.rejects(f.send('And now?'), /No AI is connected/)
+
+  // A thread of Codex: he asks that one, and not a new AI of the other kind.
+  const T = '0199a213-81c0-7800-8aa1-bbab2a035a53'
+  const top = async () => { const a = await f.agent(); return [a.ai, a.known, a.none] }
+  f.codex.thread(T)
+  assert.equal(projects(f.s.data, ['--connect', P.id, '--codex', T, '--model', 'GPT 6.3 Astra max'], { CODEX_HOME: f.codex.home }).code, 0)
+  assert.deepEqual(await top(), ['gpt', true, undefined])
+  // A chat of the other kind as well: the one that he has connected last. The same one again changes nothing that he has chosen.
+  const m = await listening(f, '--name', 'music paper')
+  assert.deepEqual(await top(), ['opus', true, undefined])
+  await f.ask('choose', { ai: 'gpt' })
+  await m.kill()
+  const n = await listening(f, '--name', 'music paper')
+  await sleep(800) // it is taken as there for a while, so nothing says when it has come back
+  assert.deepEqual(await top(), ['gpt', true, undefined])
+  await n.kill()
+  assert.equal(projects(f.s.data, ['--free', P.id], as('one')).code, 0)
+  assert.deepEqual(await top(), ['gpt', true, undefined])
+  // A new one of the other kind only if he says so; and when he is back at his chat and that one goes, nobody takes its place.
+  await f.ask('choose', { ai: 'opus', solo: true })
+  assert.deepEqual(await top(), ['opus', false, undefined])
+  await f.ask('choose', { ai: 'gpt' })
+  assert.equal(projects(f.s.data, ['--free', P.id, '--ai', 'gpt']).code, 0)
+  assert.deepEqual(await top(), ['gpt', false, true])
   await f.stop()
 })
 

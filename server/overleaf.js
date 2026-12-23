@@ -216,6 +216,7 @@ export class Overleaf {
         if (other && !take && (other.on || other.who)) return { ...is, ...other.whose() }
         this._leave(p, ai, key, who)
         this._bind(p, ai, key)
+        if (!(who && line?.who === who)) p.ai = ai // he has connected another chat: from now on he asks that one
         delete p.solo // when this session has gone one day, he chooses again
         this._save(p)
         if (other) other.lose({ id: newId('n'), kind: 'gone', why: 'taken', t: Date.now(), project: is, text: short(name, 40) || 'another session' })
@@ -340,10 +341,12 @@ export class Overleaf {
     return can.length ? can : all.filter(ai => ai.id === MAIN)
   }
 
-  // The one that he has chosen, and all of them.
+  // The one that he asks, and all of them: the chat that he has connected last or has chosen since. A new AI only where he has chosen
+  // that himself (p.solo): when his chat has gone, another one does not answer in its place.
   _agent (p) {
     const all = this._ais(p).map(ai => ({ id: ai.id, ...(this._line(p, ai.id)?.state() || { known: false, on: false }), other: another(ai) }))
-    const { id, ...is } = all.find(a => a.id === p.ai) || all[0]
+    const his = all.find(a => a.id === p.ai)
+    const { id, ...is } = (this.app.settings.aiNew || p.solo || his?.known ? his : all.find(a => a.known) || his) || all[0]
     return { ...is, ai: id, ais: all, ...(this._none(p) ? { none: true } : {}) }
   }
 
@@ -357,7 +360,7 @@ export class Overleaf {
   choose ({ project, ai, solo = false } = {}) {
     const p = this._project(project)
     if (!ais(this.app).some(a => a.id === ai)) throw new Error('There is no such AI.')
-    if (p.ai !== ai || (solo && !p.solo)) { p.ai = ai; if (solo) p.solo = true; this._save(p) }
+    if (p.ai !== ai || !!solo !== !!p.solo) { p.ai = ai; if (solo) p.solo = true; else delete p.solo; this._save(p) }
     return p.v
   }
 
@@ -1092,7 +1095,7 @@ const TOOL = path.join(import.meta.dirname, '..')
 let here
 function guide (app) {
   here ??= (() => { try { return execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2000 }).trim() } catch { return os.hostname().replace(/\.local$/, '') } })()
-  const at = [app.settings.aiGuide, path.join(TOOL, 'AGENTS.md'), path.join(TOOL, 'github', 'AGENTS.md')].find(f => { try { return !!f && fs.statSync(f.replace(/^~(?=\/)/, os.homedir())).isFile() } catch { return false } })
+  const at = [app.settings.aiGuide, path.join(TOOL, 'AGENTS.md')].find(f => { try { return !!f && fs.statSync(f.replace(/^~(?=\/)/, os.homedir())).isFile() } catch { return false } })
   return { guide: at || '', computer: here }
 }
 
