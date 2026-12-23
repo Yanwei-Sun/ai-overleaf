@@ -690,9 +690,22 @@ export function begins (s) {
   return -1
 }
 
+/** Without what counts only in the bookmarks of the PDF: \pdfstringdefDisableCommands{\def\ai#1{#1}}. */
+function printed (s) {
+  for (let i; (i = s.search(/\\pdfstringdefDisableCommands\s*\{/)) >= 0;) {
+    const z = bracket(s, s.indexOf('{', i))
+    if (z < 0) break
+    s = s.slice(0, i) + s.slice(z + 1)
+  }
+  return s
+}
+/** Has this text a colour of the name that LINE gives it? Then \ai is ours, however it takes that colour. */
+const OURS = /\\(?:colorlet|definecolor|providecolor)\s*\{\s*aicolor\s*\}/
+
 /** What \ai is in this text: null, 'mark' (it gives its argument a colour), or 'other'. */
 export function defined (s) {
-  s = uncommented(s)
+  s = printed(uncommented(s))
+  const ours = OURS.test(s)
   let is = null
   const re = /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand|def|gdef|let|newrobustcmd|DeclareMathOperator)\s*\*?\s*(?:\{\s*\\ai\s*\}|\\ai(?![A-Za-z@]))\s*/g
   for (let m; (m = re.exec(s));) {
@@ -701,7 +714,7 @@ export function defined (s) {
     const z = one ? bracket(rest, one[0].length - 1) : -1
     const body = z < 0 ? '' : rest.slice(one[0].length, z)
     if (/\\providecommand|\\Provide/.test(m[0]) && is) continue
-    is = /#1/.test(body) && (/\\(?:text)?color\b/.test(body) || /^\s*\{?\s*\\new\s*\{\s*#1/.test(body)) ? 'mark' : 'other'
+    is = /#1/.test(body) && (ours || /\\(?:text)?color\b/.test(body) || /^\s*\{?\s*\\new\s*\{\s*#1/.test(body)) ? 'mark' : 'other'
   }
   return is
 }
@@ -746,7 +759,7 @@ export function colour (s) {
     return c || (Object.hasOwn(NAMED, name) ? hex(NAMED[name]) : null)
   }
   const x = /\\(?:text)?color\s*(?:\[(\w+)\]\s*)?\{([^{}]*)\}/.exec(body)
-  if (!x) return /\\new\s*\{/.test(body) ? named('blue') : null
+  if (!x) return OURS.test(s) ? named('aicolor') : /\\new\s*\{/.test(body) ? named('blue') : null
   const c = x[1] && x[1] !== 'named' ? value(x[1], x[2]) : named(x[2])
   return c && c.every(v => v >= 0 && v <= 255) ? c : null
 }

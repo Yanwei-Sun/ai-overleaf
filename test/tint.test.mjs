@@ -252,6 +252,13 @@ test('where \\ai is defined, and its colour', () => {
     assert.equal(defined(x), 'mark', x)
     assert.deepEqual(colour(x), [0, 0, 255], x)
   }
+  // As a paper with marks of its own has it: the bookmarks have another definition behind it, and the colour comes by a detour.
+  const bookmarks = '\\pdfstringdefDisableCommands{\\def\\ai#1{#1}}'
+  for (const x of ['\\DeclareRobustCommand{\\ai}[1]{{\\color{aicolor}#1}}', '\\def\\rev@ai{\\color{aicolor}}\n\\DeclareRobustCommand{\\ai}[1]{{\\rev@ai\\rev@keep#1}}'].map(x => '\\colorlet{aicolor}{blue} % \\ai{...}: words of the AI\n' + x + bookmarks)) {
+    assert.equal(defined(x), 'mark', x)
+    assert.deepEqual(colour(x), [0, 0, 255], x)
+  }
+  assert.equal(defined('\\newcommand{\\ai}{a_i}' + bookmarks), 'other')
   const def = '\\providecommand{\\ai}[1]{{\\color{aicolor}#1}}'
   assert.deepEqual(colour('\\definecolor{aicolor}{HTML}{0A141E}' + def), [10, 20, 30])
   assert.deepEqual(colour('\\definecolor{aicolor}{rgb}{0.2,0.4,1}' + def), [51, 102, 255])
