@@ -117,7 +117,7 @@ async function listen () {
       for (const id of r.removed) S.threads.delete(id)
       if (S.wrong) again()
       const nobody = S.agent?.none
-      Object.assign(S, { v: r.v, agent: r.agent, name: r.name, newest: r.newest, wrong: null })
+      Object.assign(S, { v: r.v, agent: r.agent, name: r.name, guide: r.guide, computer: r.computer, newest: r.newest, wrong: null })
       if (choice && (r.v >= choice.v || (r.all && choice.v < Infinity))) choice = null
       n = 0
       ink(r.color)
@@ -947,8 +947,8 @@ function who () {
 
 // ---- a project that has no chat yet, or gets another one ---------------------------------------------------------------------------
 
-/** What he gives to the chat that shall answer here. Its skill knows the rest. The name of the project is not in it: others can write that. */
-const invite = () => `Use the skill overleaf-ask-claude: from now on you answer what I ask with "Ask AI" in this Overleaf project, https://www.overleaf.com/project/${S.project.id}`
+/** What he gives to the chat that shall answer here. The file says the rest. The name of the project is not in it: others can write that. */
+const invite = () => `Read ${/\s/.test(S.guide) ? JSON.stringify(S.guide) : S.guide || 'AGENTS.md of ai-overleaf'} and follow it: from now on you answer what I ask with "Ask AI" in this Overleaf project, https://www.overleaf.com/project/${S.project.id}`
 const chats = () => JSON.stringify(ais().map(a => a.known && a.name + a.model))
 let before = '' // which chats were connected when he wanted another one
 let copied = false
@@ -1026,7 +1026,7 @@ function draw (down = false) {
   if (alone) {
     children(box, stay('head', head('Connect this computer', { bare: true })), S.wrong && !C.code ? null : stay('connect', h('div.connect', h('div.number', C.code || '\u00a0'), h('div', C.code ? `Type this number in your ${C.ai} chat.` : '\u00a0'))), note)
   } else if (view.at === 'connect') {
-    children(box, stay('head', head('Connect a chat', { back: true, bare: true })), stay('paste', h('div.paste', h('div', 'Paste this into the chat that should answer here:'), h('div.words', invite()), h('div.row', h('span.grow'), h('button.btn', { type: 'button', onclick: copyWords }, copied ? 'Copied' : 'Copy')))), note)
+    children(box, stay('head', head('Connect a chat', { back: true, bare: true })), stay('paste', h('div.paste', h('div', `Paste this into the chat that should answer here${S.computer ? ` (a chat on ${S.computer})` : ''}:`), h('div.words', invite()), h('div.row', h('span.grow'), h('button.btn', { type: 'button', onclick: copyWords }, copied ? 'Copied' : 'Copy')))), note)
   } else if (view.at === 'list') {
     const items = threads().filter(t => !view.check || unkept(t).length).map(t => {
       const m = t.messages.find(m => m.role === 'user') || t.messages[0]

@@ -14,9 +14,10 @@
 // colour, until he keeps them (shared/tint.js).
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { readJson, writeOwn, inside, sha1 } from './fsutil.js'
 import { newId } from '../shared/review.js'
 import { after, follow, moved } from '../shared/place.js'
@@ -366,7 +367,7 @@ export class Overleaf {
     if (version) p.version = short(version, 12) // of the extension that he uses there
     const news = () => p.v > v || v > p.v || JSON.stringify(this._agent(p)) !== JSON.stringify(agent)
     const all = v < 0 || v > p.v // the page is new, or our file is older than what it knows
-    const now = () => ({ v: p.v, all, threads: all ? p.threads : p.threads.filter(t => t.v > v), removed: all ? [] : p.removed.filter(r => r.v > v).map(r => r.id), agent: this._agent(p), name: this.app.settings.name, newest, color: this._color(p) })
+    const now = () => ({ v: p.v, all, threads: all ? p.threads : p.threads.filter(t => t.v > v), removed: all ? [] : p.removed.filter(r => r.v > v).map(r => r.id), agent: this._agent(p), name: this.app.settings.name, ...guide(this.app), newest, color: this._color(p) })
     if (news()) return now()
     return new Promise(resolve => {
       const end = () => { clearTimeout(timer); this.polls.delete(look); resolve(now()) }
@@ -1086,4 +1087,13 @@ export class Overleaf {
 }
 
 /** What the page of the extension may ask for: nothing else of the program is within its reach. */
+/** What a chat reads that shall answer in a project, and the computer on which it must be: the bridge runs only here. */
+const TOOL = path.join(import.meta.dirname, '..')
+let here
+function guide (app) {
+  here ??= (() => { try { return execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2000 }).trim() } catch { return os.hostname().replace(/\.local$/, '') } })()
+  const at = [app.settings.aiGuide, path.join(TOOL, 'AGENTS.md'), path.join(TOOL, 'github', 'AGENTS.md')].find(f => { try { return !!f && fs.statSync(f.replace(/^~(?=\/)/, os.homedir())).isFile() } catch { return false } })
+  return { guide: at || '', computer: here }
+}
+
 export const ASK = ['wait', 'opened', 'choose', 'send', 'was', 'back', 'remove', 'read', 'claim', 'used', 'keep', 'paint', 'lined', 'main', 'fresh', 'stop', 'trouble', 'pack']

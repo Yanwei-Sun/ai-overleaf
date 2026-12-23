@@ -1140,6 +1140,10 @@ test('a project without a session: nobody answers there until he says who', asyn
   const f = await desk('overleaf nobody', { gpt: true, settings: { aiNew: false } })
   const list = () => projects(f.s.data, []).out.trim()
   assert.equal((await f.agent()).none, true)
+  // What the chat reads that he connects, and on which computer it must be.
+  const { guide, computer } = await f.ask('wait', { wait: 0 })
+  assert.match(fs.readFileSync(guide, 'utf8'), /^# For AI agents\n[^]*--connect <project> --codex/)
+  assert.ok(computer)
   await assert.rejects(f.send('Why two formats?'), /No AI is connected to this project yet/)
   await assert.rejects(f.send('Fix the grammar.', { quick: true }), /No AI is connected to this project yet/)
   assert.deepEqual([(await f.all()).length, f.command.calls().length], [0, 0])

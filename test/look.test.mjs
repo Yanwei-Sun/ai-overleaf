@@ -52,7 +52,7 @@ async function program () {
   let polls = []
   const of = (ids, f) => { for (const t of s.threads) for (const m of t.messages) for (const c of m.changes || []) if (ids.includes(c.id)) f(c); s.set({}); return null }
   const can = {
-    async wait ({ v }) { while (v === s.v) await new Promise(resolve => polls.push(resolve)); return { v: s.v, all: true, threads: s.threads, removed: [], agent: s.agent, name: 'Morgan', newest: s.newest, color: AI.rgb } },
+    async wait ({ v }) { while (v === s.v) await new Promise(resolve => polls.push(resolve)); return { v: s.v, all: true, threads: s.threads, removed: [], agent: s.agent, name: 'Morgan', guide: '~/.claude/skills/overleaf-ask-claude/SKILL.md', computer: 'Morgan’s Mac mini', newest: s.newest, color: AI.rgb } },
     was: () => MAIN,
     paint: () => ({ on: true, line: [] }),
     async claim ({ changes }) { while (s.hold) await pause(50); return { mine: changes, wait: 0, paint: {} } },
