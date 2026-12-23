@@ -4,7 +4,7 @@
 //   node bridge/say.mjs <id> "The answer"            or the answer on stdin (best with <<'END')
 //   node bridge/say.mjs <id> --working "shortening the second paragraph"
 //
-// To a question from Overleaf the answer can carry new words for the paper; he puts them in with one click:
+// To a question from Overleaf the answer can carry new words for the paper; they go in by themselves:
 //
 //   node bridge/say.mjs <id> <<'END'
 //   One sentence, if he must know something.
@@ -16,9 +16,13 @@
 //   =======
 //   the new ones
 //   >>>>>>>
+//   === one version                 only if the paper has two versions (projects.mjs --twins) and he wants it in this one alone
 //   END
 //
-//   node bridge/say.mjs --overleaf <project> <<'END'      the same without a question: it waits for him in Overleaf
+//   node bridge/say.mjs --overleaf <project> <<'END'      the same without a question: it waits for him in Overleaf, and the
+//                                                         new words for his click; with --direct they go in by themselves
+//
+// They have a colour in the PDF until he keeps them. Do not write \ai{...} for that yourself.
 //
 // Answering again replaces the answer, unless he has put new words of it into the paper already: then it stands below it, and
 // "=== selected" means what stands there now. An answer that cannot be used is refused with the reason. --data: another data folder. --name, --model: another name, or model, than that of the one who listens.
@@ -39,6 +43,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--name') o.name = args[++i]
   else if (a === '--model') o.model = args[++i]
   else if (a === '--overleaf') o.overleaf = args[++i]
+  else if (a === '--direct') o.direct = true
   else words.push(a)
 }
 const id = o.overleaf || words.shift()
@@ -57,7 +62,7 @@ if (!text.trim() && o.done !== false) fail('There is no answer.', 2)
 
 for (const start = Date.now(); ;) {
   try {
-    if (o.overleaf) { await call(path.resolve(o.data || DATA), 'agent.offer', { project: id, who: WHO, text, model: o.model ?? model(), ...(o.name ? { name: o.name } : {}) }, 20000); console.log('It waits for him in Overleaf.'); break }
+    if (o.overleaf) { await call(path.resolve(o.data || DATA), 'agent.offer', { project: id, who: WHO, text, model: o.model ?? model(), ...(o.name ? { name: o.name } : {}), ...(o.direct ? { direct: true } : {}) }, 20000); console.log(o.direct ? 'It goes into the paper as soon as he has it open.' : 'It waits for him in Overleaf.'); break }
     const r = await call(path.resolve(o.data || DATA), 'agent.answer', { id, who: WHO, model: o.model ?? model(), done: o.done !== false, ...(o.doing ? { doing: o.doing } : {}), ...(o.name ? { name: o.name } : {}), ...(text.trim() ? { text } : {}) }, 20000)
     console.log((o.done === false ? 'He sees that you work on it.' : 'He has the answer.') + (r.other ? ' He had asked another AI in the meantime.' : ''))
     break

@@ -4,7 +4,7 @@ Select words in your Overleaf paper, press **Ask AI**, and say what you want. Th
 
 <img src="pictures/box.png" width="820" alt="Selected words in Overleaf, a request about them, and the new words in the paper">
 
-In the source, new words stand in `\ai{…}`. If the paper does not know that command yet, a line before `\begin{document}` defines it. New words for another file than the open one wait for a click.
+In the source, new words stand in `\ai{…}`. If the paper does not know that command yet, a line before `\begin{document}` defines it. New words for another file go in there as well, and your file stays open.
 
 The button belongs to Chrome. It sends the question to a small server on a computer that is always on, and there your own AI answers: Claude Code, Codex, or any other that can run a command. Yanwei's computers share one server. Co-authors [run their own](#for-a-co-author).
 
@@ -51,6 +51,8 @@ Short requests such as "explain" or "fix grammar" always go to a new AI.
 ## Updates
 
 They come by themselves. Each computer looks here every 15 minutes, and the button in Chrome renews itself as soon as its box is closed. Overleaf need not be loaded again.
+
+Whoever can write to this project can therefore change the button on all of these computers. Give that right to nobody whom you would not let use your Overleaf account.
 
 To take the button away, run `~/Library/Application\ Support/Ask\ AI\ in\ Overleaf/ai-overleaf/uninstall.sh`, and press **Remove** on `chrome://extensions`.
 

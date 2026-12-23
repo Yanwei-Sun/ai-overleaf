@@ -138,8 +138,7 @@ test('changes in several places and files go in together; what has changed in be
     const there = await h.files()
     const files = [there['main.tex'], there['appendix/proofs/lemma.tex'], await h.p.evaluate(() => window.now)]
     const all = MAIN.replace('price each task', 'price every task').replace('The apple is paid only if the task succeeds.', 'It is paid only for a harvest.')
-    assert.deepEqual(files, [all, FILES['appendix/proofs/lemma.tex'].replace('The menu', 'This menu'), 'appendix/proofs/lemma.tex'])
-    // Back in the first file, which has to be opened for it.
+    assert.deepEqual(files, [all, FILES['appendix/proofs/lemma.tex'].replace('The menu', 'This menu'), 'main.tex'], 'all three, and the file that he has open is still open')
     await h.click('Undo', 0)
     await until(async () => await h.p.evaluate(() => window.now) === 'main.tex' && (await h.files())['main.tex'].includes('price each task'), 'the first one is out again')
 
@@ -245,6 +244,9 @@ test('a file that Overleaf is still loading: new words never go into the file be
     await until(async () => { const files = await h.files(); return /one menu[^]*observe the type/.test(files['sections/model.tex']) }, 'as before')
     // Its folder is closed in the list, and the file is open: it is known all the same.
     await folder()
+    await go('sections/model.tex')
+    await has('observe the type')
+    await folder()
     await h.click('Undo', 1)
     await until(async () => { const files = await h.files(); return /a menu[^]*observe the type/.test(files['sections/model.tex']) }, 'one is out again', 5000)
     await h.p.keyboard.press('Escape')
@@ -267,10 +269,12 @@ test('he closes the box while new words go into several files: all of them get t
     await pause(300)
     const corner = async () => { const r = await h.button('corner'); await h.p.mouse.click(r.x + r.w / 2, r.y + r.h / 2) }
     await corner()
-    await until(async () => !await h.shown(), 'it is closed')
-    assert.ok((await files())['sections/model.tex'].includes('offers one menu') && (await files())['appendix/proofs/lemma.tex'].includes('This menu'), 'both are in')
+    // They go in where he does not see it: nothing has to wait for them.
+    await until(async () => !await h.shown(), 'it is closed', 1000)
+    await until(async () => { const there = await files(); return there['sections/model.tex'].includes('offers one menu') && there['appendix/proofs/lemma.tex'].includes('This menu') }, 'both are in')
+    assert.equal(await h.p.evaluate(() => window.now), 'main.tex')
     // With nothing on its way it closes at once.
-    await h.drag('This menu')
+    await h.drag('We compare two formats')
     await h.press('corner')
     await corner()
     await until(async () => !await h.shown(), 'it is closed again', 1000)
@@ -615,9 +619,10 @@ test('new words instead of those of a co-author, just when the Mac is away, and 
     await h.sees('Replaced')
     const text = MAIN.replace('We compare two formats', 'Two formats are compared')
     assert.equal(await h.text(), text)
+    await until(async () => h.o.files()['main.tex'] === await h.raw(), 'Overleaf has it')
     await h.p.reload()
     await until(() => h.p.evaluate(() => !!window.view), 'the editor')
-    await set(MAIN, text) // the stand-in for Overleaf does not know any more what was written into it
+    assert.equal(await h.text(), text)
     h.s.line.back()
     await until(() => h.button('corner'), 'the button in the corner')
     await h.press('corner')

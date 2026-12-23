@@ -451,6 +451,41 @@ async function checking (h) {
   await h.shot('63 corner, revised', { of: '.corner', around: 26 })
 }
 
+/** Two versions of one paper: each change is made in both. */
+async function versions (h) {
+  const { s } = h
+  const [one, two] = ['conference_27/', 'journal_version/']
+  const at = (folder, p) => ({ ...file(p), path: folder + p })
+  /** A change, and the same one in the other version. */
+  const pair = (old, fresh, is = {}, other = is) => { const c = { ...change(old, fresh, is), file: at(one, is.in || 'main.tex') }; return [c, { ...change(old, fresh, { ...other, here: false }), twin: c.id, file: at(two, is.in || 'main.tex') }] }
+  const mine = (o = {}) => his('make it shorter', { file: at(one, 'main.tex'), ...o })
+  s.hold = true
+  await h.open(LONG)
+  h.say(mine(), ai('Shorter, with the same claim.', pair(LONG, SHORTER, { here: true, ...IN }, { auto: true })))
+  await h.click('Earlier questions')
+  await until(() => h.box(() => { document.querySelector('.item .open')?.click(); return document.querySelector('.change .spin')?.getClientRects().length }), 'the other version is on its way')
+  await pause(900)
+  await h.shot('64 the other version is on its way')
+  h.say(mine(), ai('Shorter, with the same claim.', pair(LONG, SHORTER, { here: true, ...IN })))
+  await until(() => h.box(() => !document.querySelector('.spin')), 'both are in')
+  await h.shot('65 in both versions')
+  h.say(mine(), ai('Shorter, with the same claim.', pair(LONG, SHORTER, { here: true, ...IN }, {})))
+  await h.sees('Copy')
+  await h.shot('66 in one version, not in the other one')
+  const [c] = pair(LONG, SHORTER, { here: true, ...IN })
+  const asked = { twin: c.id, file: at(two, 'main.tex'), where: 'page', selection: '', text: 'This is from LaTeX Live.' }
+  h.say(mine(), ai('Shorter, with the same claim.', [c]), his('', { ...asked, state: 'given' }))
+  await until(() => h.box(() => document.querySelectorAll('.where').length === 3 && !!document.querySelector('.change .spin')), 'a session does the other one')
+  await pause(900)
+  await h.shot('67 a session does the other version')
+  h.say(mine(), ai('Shorter, with the same claim.', [c]), his('', asked), ai('', [{ ...change(LONG, SHORTER.replace(/^\w+/, x => 'Here, ' + x.toLowerCase()), IN), file: at(two, 'main.tex') }]))
+  await until(() => h.box(() => document.querySelectorAll('.change').length === 2), 'it has done it')
+  await h.shot('68 a session has done the other version')
+  h.say(mine({ text: 'use "every" and "this menu" everywhere' }), ai('Three small changes in both versions.', [pair('Farmers price each task', 'Farmers price every task', IN), pair('The apple is paid only if the task succeeds.', 'It is paid only for a harvest.', IN), pair('The menu is optimal.', 'This menu is optimal.', { in: 'appendix/proofs/lemma.tex', ...IN })].flat()))
+  await h.sees('Keep all 3')
+  await h.shot('69 three changes in both')
+}
+
 /** The two AIs that he can choose between. */
 async function choosing (h) {
   const { s } = h
@@ -531,6 +566,7 @@ for (const dark of [false, true]) {
   test(`${theme}: the buttons, the list, a newer version, no line`, () => desk(theme + ' 2', rest, { dark }))
   test(`${theme}: the two AIs`, () => desk(theme + ' 5', choosing, { dark }))
   test(`${theme}: new words in the paper, and what is left to check`, () => desk(theme + ' 6', checking, { dark }))
+  test(`${theme}: two versions of one paper`, () => desk(theme + ' 7', versions, { dark }))
   test(`${theme}, small: a window of 420 px`, () => desk(theme + ' 3', h => small(h, 'narrow'), { dark, width: 420, height: 700, only: true }))
   test(`${theme}, small: one that is 300 px high`, () => desk(theme + ' 4', h => small(h, 'low'), { dark, width: 900, height: 300, only: true }))
 }

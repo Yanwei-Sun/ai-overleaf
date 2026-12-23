@@ -4,7 +4,7 @@
 
 | Folder | What is in it |
 |---|---|
-| `extension/` | the button: `box.js` (button and frame), `paper.js` (reads and changes the text in Overleaf), `bg.js` and `life.js` (a newer version takes the place of the older one by itself), `config.js` (the address of the server) |
+| `extension/` | the button: `box.js` (button and frame), `paper.js` (reads and changes the text in Overleaf), `aside.js` (a second page of the project, out of sight, for the files that are not open), `bg.js` and `life.js` (a newer version takes the place of the older one by itself), `config.js` (the address of the server) |
 | `client/` | the page inside the box; the server gives it out |
 | `server/` | the server. It calls itself LaTeX Live: a part of it belongs to an editor that is not in this project |
 | `bridge/` | the programs with which a session connects and answers |
@@ -91,7 +91,9 @@ END
 - `say.mjs` checks the answer and says what is wrong with it. Repair it and send it again. Signs like 𝑥 or an emoji cannot be stored in Overleaf: write LaTeX.
 - A second answer to the same question takes the place of the first one, unless the first one is already in the paper; then it is about what stands there now.
 - `\ai{...}` in the copy of the paper marks words of an AI that the user has not checked yet. Leave it out of your answer: it is added on the way into the paper.
-- Something for the user without a question: `node bridge/say.mjs --overleaf <project> <<'END'`, with `=== change`. It waits there for a click.
+- Something for the user without a question: `node bridge/say.mjs --overleaf <project> <<'END'`, with `=== change`. It waits there for a click; with `--direct`, only if the user has asked for it here, it goes in by itself.
+
+If two folders of a project are two versions of one paper, the user can have both changed at once: `node bridge/projects.mjs --twins <project> <folder> <folder>` (`none` ends it). A change in a file of one goes into the same file of the other as well, if the same words stand there. If they do not, you get a block "from LaTeX Live itself": make that change there with `=== change`, in the words of that version. If the user wants something in one version alone, put a line `=== one version` into the answer.
 
 Never push to Overleaf with Git while the user may have the paper open: letters typed at that moment were lost when it was tried.
 
@@ -143,7 +145,7 @@ Everything on `main` reaches every computer by itself: `git pull` every 15 minut
 - **Test before it goes to `main`,** at least `page-update` and `page-connect`. An extension that Chrome cannot load is gone from every computer until somebody loads it by hand.
 - **A change in `extension/` needs a higher version number in `extension/manifest.json`.** Without it no browser notices.
 - The key in `extension/manifest.json` must stay as it is: with it the button keeps its access.
-- `life.js`, and `end` and `leaves` in `paper.js`, must stay in every version. They make an old button go when a new one comes; two of them in one page would make every change twice. `leaves` says whether it can go now: not while the box is open. New words that go into the paper at that very moment are neither lost nor there twice, because the new button looks first whether they are there.
+- `life.js`, and `end` and `leaves` in `paper.js`, must stay in every version. They make an old button go when a new one comes; two of them in one page would make every change twice. `leaves` says whether it can go now: not while the box is open, and not while the second page is there. New words that go into the paper at that very moment are neither lost nor there twice, because the new button looks first whether they are there.
 - Never rewrite the history of `main`, and leave `extension/config.js` as it is: `git pull` would stop on the computers.
 - No keys, no links, no text of a real paper, no names of people in files or messages of commits.
 - The owner makes this project from a work copy with a script, which refuses to go on when a file here was changed by somebody else. So tell the owner about a change that you make here, or open a pull request.

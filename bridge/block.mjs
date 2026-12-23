@@ -49,7 +49,9 @@ export function block (m, files) {
   if (where) s += `at: ${where}\n`
   if (m.copy) s += `the whole file, as it was then: ${word(m.copy)}\n`
   if (m.folder) s += `the whole paper, as it was then: ${word(m.folder)}\n`
-  if (m.selection) s += `${m.kind === 'comment' ? 'comment on' : m.where === 'page' ? 'selected in the PDF or on the screen' : 'selected'}:\n${part(files, m, 'selection', m.selection, '> ', 600)}`
+  if (m.twin) s += `the other version: ${name(m.twin.file)}${m.twin.same === false ? ', with other words at this place' : ''}. A change goes there too, by itself, if its old words stand there once; if not, give that one as well. Only here: a line "=== one version" at the end.\n`
+  if (m.new !== undefined) s += `old words:\n${part(files, m, 'selection', m.selection || '(none)', '> ', 1500)}new words:\n${part(files, m, 'new', m.new || '(none)', '> ', 1500)}`
+  else if (m.selection) s += `${m.kind === 'comment' ? 'comment on' : m.where === 'page' ? 'selected in the PDF or on the screen' : 'selected'}:\n${part(files, m, 'selection', m.selection, '> ', 600)}`
   const before = m.comment?.thread || m.thread
   if (before?.length) s += `thread so far:\n${part(files, m, 'thread', before.map(said).join('\n'), '> ', 3000)}`
   return s + `message:\n${part(files, m, 'message', m.text, '| ', 4000)}`

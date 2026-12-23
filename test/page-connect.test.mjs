@@ -32,12 +32,12 @@ const closed = h => until(async () => !await h.shown(), 'the box is closed')
 /** The box shows a number; not one of these. */
 const number = (h, ms, ...not) => until(async () => { const n = await h.number(); return n && !not.includes(n) && n }, 'a number', ms)
 /** He asks about the words that he has selected; the session hears it as its n-th question. */
-async function ask (h, there, n, text) {
-  await there.drag('We compare two formats')
+async function ask (h, there, n, text, words = 'We compare two formats') {
+  await there.drag(words)
   await there.press('beside')
   await there.p.keyboard.type(text)
   await there.p.keyboard.press('Enter')
-  assert.ok((await h.asked(n)).block.includes(`selected:\n> We compare two formats\nmessage:\n| ${text}\n`))
+  assert.ok((await h.asked(n)).block.includes(`selected:\n> ${words}\nmessage:\n| ${text}\n`))
 }
 /** In a test in which the line is cut or a key is refused, the browser says so in its console. */
 const expected = h => h.problems.splice(0, 100, ...h.problems.filter(x => !/ERR_|Failed to load/.test(x)))
@@ -58,11 +58,10 @@ test('a new computer: he says the number, and the box goes on with the words tha
     const { id, block } = await h.asked(1)
     assert.ok(block.includes(`selected:\n> ${LONG}\nmessage:\n| say it in fewer words\n`), block)
     await h.say([id], 'Shorter, and the same in the appendix.\n=== selected\nThe second is better in many cases.\n=== change appendix/proofs/lemma.tex\n<<<<<<<\nThe menu\n=======\nThis menu\n>>>>>>>\n')
-    // Those for the open file go in by themselves, those for another one wait for him.
+    // They go in by themselves, those for another file as well.
     await until(async () => await h.raw() === DEFINED.replace(LONG, '\\ai{The} second is better in many cases.'), 'the new words')
-    await h.click('Replace')
     await until(async () => (await h.seen()).split('Replaced').length === 3, 'both')
-    const files = await h.p.evaluate(() => window.FILES)
+    const files = h.o.files()
     assert.equal(files['main.tex'], DEFINED.replace(LONG, '\\ai{The} second is better in many cases.'))
     assert.equal(files['appendix/proofs/lemma.tex'], FILES['appendix/proofs/lemma.tex'].replace('The menu', '\\ai{This} menu'))
     assert.deepEqual((await stored(h, 'local')).colors, { [PAPER]: [0, 0, 255] })
@@ -268,7 +267,7 @@ test('the key is replaced while the Mac is away: a number again, the question th
     // The other computer has noticed that its key does not count any more; now his account brings the new one.
     await refused
     await kept(there, 'sync', { key: key(h) })
-    await ask(h, there, 3, 'on the other computer')
+    await ask(h, there, 3, 'on the other computer', 'Farmers price each task')
     assert.equal(await cards(there), 0)
     expected(h)
   }, { key: false, first })

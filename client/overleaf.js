@@ -36,9 +36,9 @@ const tell = m => parent.postMessage({ claude: 1, ...m }, '*') // nothing in it 
 let count = 0
 const asked = new Map()
 /** A request to the paper: text, open, change, show, mark. */
-const paper = (what, args) => new Promise((resolve, reject) => {
+const paper = (what, args, ms = 30000) => new Promise((resolve, reject) => {
   const id = ++count
-  const timer = setTimeout(() => { asked.delete(id); reject(new Error('Overleaf did not answer.')) }, 30000)
+  const timer = setTimeout(() => { asked.delete(id); reject(new Error('Overleaf did not answer.')) }, ms)
   asked.set(id, a => { clearTimeout(timer); if (a.error) reject(new Error(a.error)); else resolve(a.result) })
   tell({ type: 'do', id, what, args })
 })
@@ -112,7 +112,8 @@ async function listen () {
       if (now !== turn || !S.key) return // the answer to a key that does not count any more
       good(S.key)
       if (r.all) S.threads.clear()
-      for (const t of r.threads) S.threads.set(t.id, t)
+      // What the program itself has asked the session about the other version of the paper is not for him to read (side).
+      for (const t of r.threads) S.threads.set(t.id, { ...t, messages: t.messages.filter(m => m.role !== 'user' || !m.twin), side: t.messages.filter(m => m.role === 'user' && m.twin) })
       for (const id of r.removed) S.threads.delete(id)
       if (S.wrong) again()
       Object.assign(S, { v: r.v, agent: r.agent, name: r.name, newest: r.newest, wrong: null })
@@ -209,6 +210,7 @@ function changed () {
   if (old) renew()
   if (shown) { if (pressed) late = true; else draw() }
   corner()
+  if (S.v && !looked) { looked = true; lookAfter().catch(() => {}) }
   direct()
 }
 
@@ -224,9 +226,9 @@ function corner () {
   const all = [...S.threads.values()]
   const news = all.filter(fresh)
   // An answer whose new words are just going into the paper has not come yet.
-  const n = news.filter(t => !changes(...t.messages).some(comes)).length
+  const n = news.filter(t => !changes(...t.messages).some(c => comes(c) && !c.twin)).length
   const revised = n === 1 && news.length === 1 ? changes(news[0].messages.findLast(m => m.role === 'ai')) : []
-  const text = n ? (n > 1 ? `${n} new answers` : revised.length && revised.every(c => c.used) ? 'Revised' : 'New answer') : news.length ? 'Working' : stuck() && out.some(q => !q.back) ? 'Not sent yet' : all.some(t => t.messages.some(m => m.running || m.late || (open(m) && askedOf(m)?.on))) ? 'Working' : all.some(t => t.messages.some(m => open(m) && askedOf(m)?.known)) ? 'Question waits' : 'Ask AI'
+  const text = n ? (n > 1 ? `${n} new answers` : revised.length && revised.every(c => c.used || (c.twin && moving(c))) ? 'Revised' : 'New answer') : news.length ? 'Working' : stuck() && out.some(q => !q.back) ? 'Not sent yet' : all.some(t => t.messages.some(m => m.running || m.late || (open(m) && askedOf(m)?.on))) ? 'Working' : all.some(t => t.messages.some(m => open(m) && askedOf(m)?.known)) ? 'Question waits' : 'Ask AI'
   if (said !== text + n) { said = text + n; tell({ type: 'corner', text, fresh: n > 0 }) }
 }
 
@@ -405,10 +407,20 @@ const live = c => ({ ...([...S.threads.values()].flatMap(t => t.messages.flatMap
 const changes = (...messages) => messages.flatMap(m => m.changes || []).map(c => mine.has(c.id) ? { ...c, ...mine.get(c.id) } : c)
 /** Those that stand in the paper and that he has not checked. Of several for the words of his question the last one counts. */
 function unkept (t) {
-  const all = changes(...t.messages).filter(c => c.used)
-  const last = all.findLast(c => c.here)
-  return all.filter(c => c.kept === null && (!c.here || c === last))
+  const all = changes(...t.messages)
+  const his = c => c.here || all.some(x => x.id === c.twin && x.here)
+  return all.filter(c => c.used && c.kept === null && (!his(c) || c === all.findLast(x => x.used && his(x) && !x.twin === !c.twin)))
 }
+/**
+ * A paper can have two versions in two folders of the project. The same change in the other one (c.twin: whose it is) belongs
+ * to the first one: they stand in one card, and its buttons are for both. Alone it stands only where something else has become
+ * of it than of the first one.
+ */
+const first = c => c.twin && changes(...[...S.threads.values()].flatMap(t => t.messages)).find(x => x.id === c.twin)
+const moving = c => doing.has(c.id) || comes(c)
+const together = (c, d) => !failed.has(d.id) && !clash.has(d.id) && (!c.used === !d.used || moving(c) || moving(d))
+/** The cards of these changes: [[a change, the same in the other version], ...] */
+const cards = all => { const twin = c => all.find(d => d.twin === c.id && together(c, d)); return all.filter(d => !all.some(c => twin(c) === d)).map(c => [c, twin(c)].filter(Boolean)) }
 const MOVED = 'This passage has changed too much since.'
 /**
  * The text in which its words were found. null: there never was one, and only words that stand there once are looked for. If
@@ -460,44 +472,72 @@ async function paintOf (file) {
   return { ...paint, line: paint.line.filter(f => !(lines.get(f) >= x.t)) }
 }
 
+// The server has never seen the main file of a paper that does not come over Git: it is looked for on the second page, once.
+const sought = new Set()
+async function seek (file) {
+  const top = file.path.includes('/') ? file.path.split('/')[0] + '/' : ''
+  if (sought.has(top)) return
+  sought.add(top)
+  const files = (await paper('files', { file, aside: true }, 60000)).filter(f => /\.tex$/i.test(f) && f !== file.path && !f.includes('/'))
+  for (const path of new Set([top + 'main.tex', ...files.sort((a, b) => /^main\.tex$/i.test(b) - /^main\.tex$/i.test(a)).slice(0, 5)])) {
+    const s = await sheet({ path }, true).catch(() => null)
+    if (!s || begins(s.t.text) < 0) continue
+    await call('main', { file: path, text: s.t.text })
+    paints.clear()
+    return
+  }
+}
+
 const same = (a, b) => b.id ? a.id === b.id : a.path === b.path
 /**
- * A file of the paper: t, its text now; read(), its text a little later; change(). auto: he has not clicked, so the file that
- * he has open stays open.
+ * A file of the paper: t, its text now; read(), its text a little later; change(). The file that he has open stays open: any
+ * other one is opened on a second page, out of sight (aside), and saved() there says that Overleaf has all of it. An older
+ * button cannot do that: then the file is opened before his eyes, but only if he has clicked, and not by itself (auto).
  */
-async function sheet (file, auto) {
-  let t = auto ? await paper('text') : await paper('open', { file })
-  const elsewhere = () => Object.assign(new Error('Another file is open.'), { elsewhere: true })
-  if (auto && !same(t.file, file)) throw elsewhere()
-  const { opened, file: { id } } = t
-  return {
-    t,
-    opened,
-    // He can have clicked on another one meanwhile.
-    read: async () => { t = await paper('text'); if (t.file.id === id) return t; if (auto) throw elsewhere(); return paper('open', { file }) },
-    change: o => paper('change', o)
+async function sheet (file, auto, far = () => {}) {
+  const own = await paper('text').catch(() => null) // null: he is looking at a picture, or it is still coming
+  const is = !!own && same(own.file, file)
+  if (silent() && !is) {
+    const there = (what, args) => paper(what, { ...args, aside: true }, 60000)
+    far()
+    try {
+      const t = await there('open', { file })
+      const { id } = t.file
+      return { t, opened: true, aside: true, read: async () => { const t = await there('text'); return t.file.id === id ? t : there('open', { file }) }, change: o => there('change', { ...o, quiet: true }), saved: () => there('saved') }
+    } catch (e) { if (auto) throw Object.assign(e, { elsewhere: true }) }
   }
+  if (auto && !is) throw Object.assign(new Error('Another file is open.'), { elsewhere: true })
+  const t = is ? own : await paper('open', { file })
+  const { opened, file: { id } } = t
+  // He can have clicked on another one meanwhile.
+  return { t, opened, read: async () => { const t = await paper('text'); if (t.file.id === id) return t; if (auto) throw new Error('He has opened another file.'); return paper('open', { file }) }, change: o => paper('change', o) }
 }
 
 /**
  * Puts the new words into the paper, those of one file in one step; back: takes them out again. If somebody has changed the
  * words that go, nothing happens to them until he has seen what stands there now, and wants it anyway. auto: he has not
- * clicked. What does not work then is tried again for a while, and after that it waits for his click.
+ * clicked. What does not work then is tried again for a while, and after that it waits for his click. again: see lookAfter.
  */
-async function use (these, { back = false, anyway = false, auto = false } = {}) {
+async function use (these, { back = false, anyway = false, auto = false, again = false } = {}) {
   const files = new Map()
   for (const c of these.map(live)) { doing.add(c.id); if (auto && silent()) quiet.add(c.id); failed.delete(c.id); const f = c.file.id || c.file.path; files.set(f, [...files.get(f) || [], c]) }
   draw()
-  for (const list of files.values()) {
-    const done = await inTurn(() => into(list, { back, anyway, auto })).catch(e => list.map(() => ({ error: e.message, away: auto || e.away, elsewhere: e.elsewhere })))
-    list.forEach((c, i) => {
-      doing.delete(c.id)
-      quiet.delete(c.id)
-      const { error, away, elsewhere, other, ...o } = done[i]
-      clash.delete(c.id)
-      if (other !== undefined) { clash.set(c.id, { other, back }); if (auto) report(c, { hold: true }) } else if (error && auto && away) {
-        if (elsewhere || Date.now() - since.get(c.id) > PATIENCE) report(c, { hold: true })
-      } else if (error) { failed.set(c.id, error); if (!away) report(c, { error }) } else { if (o.old !== undefined) mine.set(c.id, o); report(c, { on: !back, ...o }) }
+  // What he has selected comes first: he is looking at it.
+  for (const list of [...files.values()].sort((a, b) => b.some(c => c.here) - a.some(c => c.here))) {
+    await inTurn(async () => {
+      // In the other version nothing happens before it has happened in the first one.
+      const now = list.filter(c => !c.twin || (!auto && !these.some(x => x.id === c.twin)) || !first(c)?.used === back)
+      const done = !now.length ? [] : await into(now, { back, anyway, auto, again }).catch(e => now.map(() => ({ error: e.message, away: auto || e.away, elsewhere: e.elsewhere })))
+      for (const c of list) { doing.delete(c.id); quiet.delete(c.id) }
+      now.forEach((c, i) => {
+        const { error, away, elsewhere, other, ...o } = done[i]
+        clash.delete(c.id)
+        if (auto && c.twin && (other !== undefined || (error && !away))) report(c, { hold: true, lost: true }) // a session can do that better than he
+        else if (other !== undefined) { clash.set(c.id, { other, back }); if (auto) report(c, { hold: true }) } else if (error && auto && away) {
+          if (document.hidden) later = true
+          else if (elsewhere || Date.now() - (since.get(c.id) || Date.now()) > PATIENCE) report(c, { hold: true })
+        } else if (error) { failed.set(c.id, error); if (!away) report(c, { error }) } else { if (o.old !== undefined) mine.set(c.id, o); report(c, { on: !back, ...o }) }
+      })
     })
     draw()
   }
@@ -507,21 +547,36 @@ async function use (these, { back = false, anyway = false, auto = false } = {}) 
   leaving = false
 }
 
-// He closes the box while new words are on their way into the paper: it waits for them, a moment only.
+// He closes the box while new words are on their way into the paper: it waits for them, a moment only. Not for those that go
+// in where he does not see it.
 let leaving = false
 const loud = () => [...doing].some(id => !quiet.has(id))
+const far = list => { for (const c of list) quiet.add(c.id); if (leaving && !loud()) { leaving = false; tell({ type: 'close' }) } }
 const close = () => { if (loud()) leaving = true; else tell({ type: 'close' }) }
 
-async function into (list, { back, anyway, auto }) {
+async function into (list, { back, anyway, auto, again }) {
   const was = await Promise.all(list.map(then))
   const seen = list.map(c => clash.get(c.id)?.other)
-  const paint = await paintOf(list[0].file)
-  const s = await sheet(list[0].file, auto)
+  let paint = await paintOf(list[0].file)
+  if (paint.unknown && !back && silent() && list.some(c => c.new.trim())) {
+    far(list)
+    await seek(list[0].file).catch(() => {})
+    paint = await paintOf(list[0].file)
+  }
+  // The definition of the colour stands in another file: it comes first. If it cannot, the words go in without a colour.
+  if (silent() && !back && paint.on && paint.line.length && paint.line.join() !== list[0].file.path && list.some(c => c.new.trim())) {
+    await define(paint.line).catch(() => {})
+    paint = await paintOf(list[0].file)
+  }
+  const s = await sheet(list[0].file, auto, () => far(list))
+  if (auto && !again) await still(list)
   let { t } = s
+  let wrote = false
   const out = [] // what has become of each
-  for (let n = 0; n < 60; n++) {
+  for (let n = 0; ; n++) {
     const all = list.flatMap((c, i) => out[i] ? [] : [{ i, c, x: where(c, was[i], t.text, back, paint.on) }])
-    if (!all.length) return out
+    if (!all.length) break
+    if (n > 60) throw new Error('Somebody is writing in this file all the time.')
     const sure = a => a.x.from !== undefined && (a.x.other === undefined || (anyway && a.x.other === seen[a.i]))
     // A file that has just been opened: its text can come a moment later.
     if (s.opened && n < 20 && !all.some(a => a.x.done || sure(a))) { await sleep(150); t = await s.read(); continue }
@@ -547,7 +602,9 @@ async function into (list, { back, anyway, auto }) {
       const at = first.from + (line.length && line[0].from <= first.from ? line[0].insert.length : 0)
       const r = await s.change({ v: t.v, changes: parts, cursor: at + first.insert.length, quiet: auto })
       if (r.stale) { if (r.busy) await sleep(300); t = await s.read(); continue } // somebody is writing
-      paper('mark', { v: r.v, ...within(text, at, at + first.insert.length) }).catch(() => {})
+      wrote = true
+      if (!s.aside && !back) note(...go.map(a => a.c.id), ...(line.length ? [DEFINES + t.file.path] : []))
+      if (!s.aside) paper('mark', { v: r.v, ...within(text, at, at + first.insert.length) }).catch(() => {})
       if (line.length) { lines.set(t.file.path, Date.now()); call('lined', { file: t.file.path }).catch(() => {}) }
       t = { ...t, v: r.v }
     }
@@ -558,7 +615,26 @@ async function into (list, { back, anyway, auto }) {
     })
     t = { ...t, text }
   }
-  throw new Error('Somebody is writing in this file all the time.')
+  if (wrote) await s.saved?.()
+  return out
+}
+
+/** Puts the definition of the colour into these files. */
+async function define (files) {
+  for (const path of files) {
+    const s = await sheet({ path }, true)
+    for (let { t } = s, n = 0; ; t = await s.read()) {
+      const i = begins(t.text)
+      const is = defined(t.text.slice(0, i))
+      if (i < 0 || n++ > 60 || is === 'other') throw new Error('It has no place there.')
+      if (is) break // it has come there since
+      const r = await s.change({ v: t.v, changes: [{ from: i, to: i, insert: LINE + '\n' }], cursor: i, quiet: true })
+      if (!r.stale) { if (s.aside) await s.saved(); else note(DEFINES + path); break }
+      if (r.busy) await sleep(300)
+    }
+    lines.set(path, Date.now())
+    await call('lined', { file: path }).catch(() => {})
+  }
 }
 
 /** From here to there; if that is one mark with all of the words in it, the words alone. */
@@ -574,17 +650,59 @@ function tinted (c, was, text) {
 
 const NAME = Math.random().toString(36).slice(2) + Date.now().toString(36) // of this page, for the server
 const PATIENCE = 25000 // so long it is tried, then the words wait for his click
-/** An older button moves the cursor with each change, and does nothing while the box is closed. */
-const silent = () => !!S.version && !older(S.version, '1.4')
+
+// Overleaf sends what comes into the file that he has open up to two seconds later. If the page ends before that (he loads it
+// again), it is lost there, and the server has heard that it is in. So a page writes down for some seconds what it has just put
+// in. What such a page has left behind when it is gone (it holds its lock no more), the next one looks after.
+const SENT = 5000
+const DEFINES = 'the definition in '
+let looked = false
+try { navigator.locks.request(NAME, () => new Promise(() => {})).catch(() => {}) } catch {}
+/** Changes the list, { what: [the page, when] }, and gives what f gives. */
+const unsent = f => { try { const x = JSON.parse(localStorage.getItem('unsent')) || {}; const r = f(x); localStorage.setItem('unsent', JSON.stringify(x)); return r } catch { return [] } }
+function note (...names) {
+  const now = Date.now()
+  unsent(x => { for (const n of names) x[n] = [NAME, now] })
+  setTimeout(() => unsent(x => { for (const n of names) if (x[n]?.[1] === now) delete x[n] }), SENT)
+}
+async function lookAfter () {
+  const pages = new Set((await navigator.locks.query()).held.map(l => l.name))
+  const left = unsent(x => Object.keys(x).filter(n => !pages.has(x[n][0]) && delete x[n]))
+  await inTurn(() => define(left.filter(n => n.startsWith(DEFINES)).map(n => n.slice(DEFINES.length))))
+  for (const c of changes(...[...S.threads.values()].flatMap(t => t.messages)).filter(c => c.used && left.includes(c.id))) {
+    if (!await inTurn(async () => where(c, await then(c), (await sheet(c.file, true)).t.text, true).done)) continue
+    report(c, { on: false })
+    await use([c], { auto: true, again: true })
+  }
+}
+/** An older button moves the cursor with each change, does nothing while the box is closed, and has no second page. */
+const silent = () => !!S.version && !older(S.version, '1.5')
 const able = () => !S.blind && (silent() || (shown && document.hasFocus()))
 /** These words will go in without him. */
-const comes = c => !!c.auto && !c.used && !clash.has(c.id) && !failed.has(c.id) && able()
+const comes = c => !!c.auto && !c.used && !clash.has(c.id) && !failed.has(c.id) && able() && (!c.twin || goes(first(c)))
+const goes = c => !!c && (!!c.used || comes(c))
 const since = new Map() // change -> when it was tried first
+
+// He can have the paper open twice, and only one window puts them in: the server says which one. What has taken its time (a
+// second page that had to come first) asks once more.
+let claimed = 0
+async function claim (list) {
+  const r = await call('claim', { changes: list.map(c => c.id), page: NAME })
+  claimed = Date.now()
+  for (const [path, x] of Object.entries(r.paint)) paints.set(path, { t: claimed, paint: x })
+  return r
+}
+async function still (list) {
+  if (Date.now() - claimed < 3000) return
+  const { mine } = await claim(list)
+  if (!list.every(c => mine.includes(c.id))) throw new Error('Another window does this.')
+}
 
 let busy = false
 let soon = null
+let later = false // out of sight everything takes its time, and it did not work: the next time is when he is back
 async function direct () {
-  if (busy || !S.key || !S.v) return
+  if (busy || !S.key || !S.v || (later && document.hidden)) return
   const all = [...S.threads.values()].flatMap(t => changes(...t.messages)).filter(c => comes(c) && !doing.has(c.id))
   if (!all.length) return
   busy = true
@@ -593,8 +711,7 @@ async function direct () {
   try {
     // Of two windows with the same paper the one that he sees comes first.
     if (document.hidden) await sleep(3000)
-    const { mine, wait, paint } = await call('claim', { changes: all.map(c => c.id), page: NAME })
-    for (const [path, x] of Object.entries(paint)) paints.set(path, { t: Date.now(), paint: x })
+    const { mine, wait } = await claim(all)
     const list = all.filter(c => mine.includes(c.id))
     for (const c of list) if (!since.has(c.id)) since.set(c.id, Date.now())
     if (list.length) await use(list, { auto: true }); else next = wait + 500
@@ -603,6 +720,7 @@ async function direct () {
   if (next) soon = setTimeout(direct, next)
 }
 addEventListener('focus', () => direct())
+document.addEventListener('visibilitychange', () => { later = false; since.clear(); direct() })
 
 // ---- he has looked at them
 
@@ -612,14 +730,17 @@ async function keepThem (list) {
   for (const c of list.map(live)) { doing.add(c.id); quiet.add(c.id); const f = c.file.id || c.file.path; files.set(f, [...files.get(f) || [], c]) }
   draw()
   for (const list of files.values()) {
-    let error = null
-    if (list.some(c => c.ai)) await inTurn(() => off(list.filter(c => c.ai))).catch(e => { error = e })
-    for (const c of list) { doing.delete(c.id); quiet.delete(c.id); if (error) failed.set(c.id, error.message); else failed.delete(c.id) }
-    if (!error) checked(list)
+    await inTurn(async () => {
+      const now = list.map(live) // some of them can just have gone in
+      const error = await off(now.filter(c => c.ai)).then(() => null, e => e)
+      for (const c of now) { doing.delete(c.id); quiet.delete(c.id); if (error) failed.set(c.id, error.message); else failed.delete(c.id) }
+      if (!error) checked(now.filter(c => c.used))
+    })
     draw()
   }
 }
 async function off (list) {
+  if (!list.length) return
   const was = await Promise.all(list.map(then))
   const s = await sheet(list[0].file, false)
   let { t } = s
@@ -630,7 +751,7 @@ async function off (list) {
     const cuts = new Map(all.flatMap(x => unmark(t.text, x.raw.from, x.raw.to)).map(e => [e.from, e]))
     if (!cuts.size) return
     const r = await s.change({ v: t.v, changes: [...cuts.values()].sort((a, b) => a.from - b.from), cursor: all[0].raw.from, quiet: true })
-    if (!r.stale) return
+    if (!r.stale) return s.saved?.()
     if (r.busy) await sleep(300)
     t = await s.read()
   }
@@ -736,21 +857,24 @@ function difference (a, b, whole) {
   return out
 }
 
-/** check: they stand in the paper, and he has not checked them. */
-function change (c, check) {
+/** both: a change, and the same in the other version of the paper. check: they stand in the paper, and he has not checked them. */
+function change (both, check) {
+  const [c, twin] = both
   const busy = doing.has(c.id)
   const copies = h('button.btn', { type: 'button', onclick: () => copy(plain(c.new), copies) }, 'Copy')
   const button = (name, does, main) => h('button.btn', { class: main ? 'primary' : '', type: 'button', disabled: busy, onclick: does }, name)
   const x = clash.get(c.id)?.back === !!c.used ? clash.get(c.id) : null
   const verb = !c.old ? 'Insert' : c.new ? 'Replace' : 'Delete'
+  const side = !twin && [...S.threads.values()].flatMap(t => t.side || []).find(m => m.twin === c.id && open(m) && askedOf(m)?.on) // a session does the other version
   return h('div.change', { class: c.used && !check && !x ? 'used' : '' },
     failed.has(c.id) ? h('div.state.bad', failed.get(c.id)) : x ? h('div.state', c.used ? 'These words have changed since. Undo would do this:' : 'These words have changed since you asked. Now it would do this:') : null,
-    c.here ? null : h('div.where', h('span.grow', c.file.path), h('button.link', { type: 'button', onclick: () => run(inTurn(() => look(c))) }, 'Show')),
+    c.here && !twin && !side ? null : both.map(x => h('div.where', h('span.grow', x.file.path), x === twin && moving(x) && !busy ? h('span.spin') : null, h('button.link', { type: 'button', onclick: () => run(inTurn(() => look(x))) }, 'Show'))),
+    side ? h('div.where', h('span.grow', side.file.path), h('span.spin')) : null,
     // In the paper itself the old words are not to be seen any more.
     h('div.words', x ? difference(x.other, c.used ? c.old : c.new, true) : difference(c.old, c.new, !c.here || !c.new || !!c.used)),
     h('div.row', c.used
-      ? [h('span.grow.done', { Insert: 'Inserted', Replace: 'Replaced', Delete: 'Deleted' }[verb]), button(x ? 'Undo anyway' : 'Undo', () => use([c], { back: true, anyway: !!x })), check ? button('Keep', () => keepThem([c]), true) : null]
-      : comes(c) ? h('span.spin') : [button(x ? verb + ' anyway' : verb, () => use([c], { anyway: !!x }), true), c.new ? copies : null]))
+      ? [h('span.grow.done', { Insert: 'Inserted', Replace: 'Replaced', Delete: 'Deleted' }[verb]), button(x ? 'Undo anyway' : 'Undo', () => use(both, { back: true, anyway: !!x })), check ? button('Keep', () => keepThem(both), true) : null]
+      : comes(c) ? h('span.spin') : [button(x ? verb + ' anyway' : verb, () => use(both, { anyway: !!x }), true), c.new ? copies : null]))
 }
 
 /** The AI that a question waits for; its name only if he has chosen another one since. */
@@ -785,13 +909,13 @@ const going = q => [stay(q.key, h('div.his', q.text)), stay(q.key + ' state', st
 
 function message (t, m) {
   if (m.role === 'user') { const s = state(t, m); return [stay(m.key || m.id, h('div.his', m.text)), s && stay(m.id + ' state', s)] }
-  const all = changes(m)
+  const all = cards(changes(m))
   const check = new Set(unkept(t).map(c => c.id))
-  const [left, unchecked] = [all.filter(c => !c.used && !comes(c)), all.filter(c => check.has(c.id))]
+  const [left, unchecked] = [all.filter(([c]) => !c.used && !comes(c)), all.filter(x => x.some(c => check.has(c.id)))]
   const [name, list, does] = left.length > 1 ? ['Replace', left, use] : ['Keep', unchecked, keepThem]
   return stay(m.id, h('div.answer', by(m) ? h('div.name', by(m)) : null, m.text ? h('div.text', answerText(m.text)) : null,
-    list.length > 1 ? h('div.row', h('button.btn.primary', { type: 'button', disabled: doing.size > 0, onclick: () => does(list) }, `${name} all ${list.length}`)) : null,
-    all.map(c => change(c, check.has(c.id)))))
+    list.length > 1 ? h('div.row', h('button.btn.primary', { type: 'button', disabled: doing.size > 0, onclick: () => does(list.flat()) }, `${name} all ${list.length}`)) : null,
+    all.map(x => change(x, x.some(c => check.has(c.id))))))
 }
 
 /** Where the words of a conversation are, and the way back to them: he can be in another file by now. */
@@ -896,7 +1020,7 @@ function draw (down = false) {
       ? h('div.state', 'Updates do not reach this button. Run install.sh on this computer again.')
       : packed ? h('div.state', 'Drag the file onto chrome://extensions, then load Overleaf again.')
       : h('div.state', h('span.grow', 'There is a newer version of this button.'), h('button.link', { type: 'button', onclick: () => run(renewed()) }, 'Download')))
-    const n = threads().reduce((n, t) => n + unkept(t).length, 0)
+    const n = threads().reduce((n, t) => n + cards(unkept(t)).length, 0)
     const left = n ? stay('check', h('div.state', h('button.link', { type: 'button', onclick: () => { view = { at: 'list', check: true }; draw() } }, `${n} AI ${n > 1 ? 'changes' : 'change'} to check`))) : null
     children(box, stay('head', head(context?.selection)), ask(false), left, note, newer)
   }

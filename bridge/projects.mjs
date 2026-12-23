@@ -4,12 +4,16 @@
 //   node bridge/projects.mjs [data folder]
 //   node bridge/projects.mjs --free <address or name> [--ai gpt] [data folder]
 //   node bridge/projects.mjs --connect <address or name> [--ai gpt] --codex <number of the thread> [--take] [data folder]
+//   node bridge/projects.mjs --twins <address or name> <folder> <folder> | none
 //
 // "-" means: no session, a new AI answers each time. He can choose there which of his AIs he asks, and each of them can have a
 // session: the first one stands in the line of the project, others below it. A session takes a project itself, with listen.mjs
 // --overleaf. A thread of the Codex app need not listen: --connect, and LaTeX Live puts each question into it. --take: also if
 // another session has the project. --free gives it back to new ones, with the questions that are still open; with two sessions
 // there, --ai says which.
+//
+// --twins: these two folders of the project are two versions of one paper. A change that goes into a file of one goes into the
+// same file of the other as well, if the same words stand there; if not, the session that is connected hears of it.
 
 import path from 'node:path'
 import { DATA, WHO, call } from './lib.mjs'
@@ -17,13 +21,20 @@ import { ofThread } from './model.mjs'
 
 const args = process.argv.slice(2)
 const option = name => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1] ?? '' }
+const i = args.indexOf('--twins')
+const twins = i < 0 ? null : args.splice(i, args[i + 2] === 'none' ? 3 : 4).slice(1)
 const take = args.includes('--take') && !!args.splice(args.indexOf('--take'), 1)
 const [free, connect, codex, ai, says] = ['--free', '--connect', '--codex', '--ai', '--model'].map(option)
 const data = path.resolve(args[0] || DATA)
 const word = s => String(s ?? '').replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, ' ').trim()
 const session = p => p.session ? word(p.session) + (p.on ? '' : ' (away)') : '-'
 try {
-  if (connect !== undefined) {
+  if (twins) {
+    const [project, ...folders] = twins
+    if (folders.join() !== 'none' && folders.length !== 2) throw new Error('--twins <project> <folder> <folder>, or: --twins <project> none')
+    const p = await call(data, 'agent.twins', { project, folders: folders.length === 2 ? folders : [] }, 10000)
+    console.log(`"${word(p.name) || p.id}": ${p.twins.length ? p.twins.map(t => t.map(word).join(' and ')).join(', ') + ' are two versions of one paper.' : 'no two versions.'}`)
+  } else if (connect !== undefined) {
     if (!codex) throw new Error('Which thread of the Codex app? --codex <its number>. (A session that can wait for his questions takes a project itself: listen.mjs --overleaf.)')
     const model = says ?? ofThread(codex.trim().toLowerCase())
     if (model === null) throw new Error(`Codex has no thread with the number ${word(codex)} on this Mac.`)
@@ -35,7 +46,7 @@ try {
     console.log(`A new ${word(p.other) || 'AI'} answers in "${word(p.name) || p.id}" from now on.`)
   } else {
     for (const p of await call(data, 'agent.projects', {}, 10000)) {
-      console.log(`${p.id}  ${session(p)}  ${word(p.name)}${p.version ? `  (button ${word(p.version)})` : ''}`)
+      console.log(`${p.id}  ${session(p)}  ${word(p.name)}${p.version ? `  (button ${word(p.version)})` : ''}${(p.twins || []).map(t => `  (${t.map(word).join(' = ')})`).join('')}`)
       for (const x of p.others || []) console.log(`${' '.repeat(24)}  ${session(x)}  ${word(x.model) || word(x.ai)}`)
     }
   }

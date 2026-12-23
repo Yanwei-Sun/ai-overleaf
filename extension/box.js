@@ -3,7 +3,7 @@
 // another address than Overleaf: it cannot look into the paper and gets only what is handed to it here.
 
 (() => {
-  const { server, key: given = null, updates } = globalThis.ASK || {}
+  const { server, key: given = null, updates, stay = 240000 } = globalThis.ASK || {} // stay: how long the second page is kept (ms)
   if (!server || !document.querySelector('meta[name="ol-project_id"]')) return
   const { version } = globalThis.chrome?.runtime?.getManifest?.() || {} // asked for now: after an update (bg.js) this one cannot ask any more
   // The button from GitHub comes without a key. It gets one when he connects this browser, which keeps it for the next time,
@@ -32,21 +32,25 @@
 
   // ---- the half that touches the paper ------------------------------------------------------------------------------------
 
-  let count = Date.now() // no number that an older version of this in the same page has used (bg.js)
-  const asked = new Map()
-  const paper = (what, args) => new Promise((resolve, reject) => {
-    const id = ++count
-    const timer = setTimeout(() => { asked.delete(id); reject(new Error('Overleaf did not answer.')) }, 25000)
-    asked.set(id, a => { clearTimeout(timer); if (a.error) reject(new Error(a.error)); else resolve(a.result) })
-    document.dispatchEvent(new CustomEvent('ask-claude:do', { detail: JSON.stringify({ id, what, args }) }))
-  })
-  document.addEventListener('ask-claude:done', e => {
-    let a
-    try { a = JSON.parse(e.detail) } catch { return }
-    const f = asked.get(a.id)
-    asked.delete(a.id)
-    f?.(a)
-  })
+  /** The way to it in a page: his own one, or the second one. */
+  function way (page) {
+    let count = Date.now() // no number that an older version of this in the same page has used (bg.js)
+    const asked = new Map()
+    page.addEventListener('ask-claude:done', e => {
+      let a
+      try { a = JSON.parse(e.detail) } catch { return }
+      const f = asked.get(a.id)
+      asked.delete(a.id)
+      f?.(a)
+    })
+    return (what, args, ms = 25000) => new Promise((resolve, reject) => {
+      const id = ++count
+      const timer = setTimeout(() => { asked.delete(id); reject(new Error('Overleaf did not answer.')) }, ms)
+      asked.set(id, a => { clearTimeout(timer); if (a.error) reject(new Error(a.error)); else resolve(a.result) })
+      page.dispatchEvent(new CustomEvent('ask-claude:do', { detail: JSON.stringify({ id, what, args }) }))
+    })
+  }
+  const paper = way(document)
 
   // ---- what is on the screen --------------------------------------------------------------------------------------------------
 
@@ -66,6 +70,7 @@
     iframe, .note { position: fixed; box-sizing: border-box; border: 1px solid #cfd5db; border-radius: 11px; background: #fff; box-shadow: 0 10px 34px rgba(20,30,45,.24), 0 1px 3px rgba(20,30,45,.14); color-scheme: normal; }
     .note { padding: 13px 15px; font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1b222c; outline: none; }
     iframe.away { visibility: hidden; pointer-events: none; }
+    iframe.second { left: -4000px; top: 0; width: 1200px; height: 800px; border: 0; border-radius: 0; box-shadow: none; pointer-events: none; }
     i { position: fixed; z-index: -1; pointer-events: none; border-radius: 2px; background: var(--ai, rgba(9,136,66,.3)); animation: mark 1.8s ease-in forwards; }
     @keyframes mark { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
     :host([data-theme=dark]) button:not(.new) { background: #222a35; color: #a8e3bf; border-color: #3c5a48; }
@@ -208,6 +213,7 @@
    * him, which leave his cursor and what he sees as they are (quiet).
    */
   async function work (what, args) {
+    if (args?.aside) { if (['text', 'open', 'change', 'saved', 'files'].includes(what)) return aside(what, args); throw new Error('Unknown.') }
     if (!['text', 'open', 'change', 'show', 'mark'].includes(what)) throw new Error('Unknown.')
     if (!shown && what !== 'text' && what !== 'mark' && !(what === 'change' && args?.quiet)) throw new Error('The box was closed before this was done.')
     if (what === 'mark') return mark(args)
@@ -221,6 +227,41 @@
   let busy = 0
   let hold = 0
   document.addEventListener('focusin', e => { if (shown && Date.now() < hold && !e.composedPath().includes(host)) frame.focus() }, true)
+
+  // Words for a file that he does not have open go into it on a second page of the project, out of sight (aside.js): his own page
+  // stays as it is. It is there only while it is needed, and some minutes longer.
+  let second = null // { frame, ask, busy, timer }
+  let never = 0 // when it did not come: then it is not tried again for a while
+  function bring (file) {
+    const frame = document.createElement('iframe')
+    Object.assign(frame, { className: 'second', name: `ask-ai-aside ${String(file?.id || '').replace(/\W/g, '')}`, src: `${location.origin}/project/${mine}`, inert: true, tabIndex: -1, ariaHidden: 'true' })
+    root.append(frame)
+    const s = { frame, busy: 0, timer: null }
+    s.ask = (async () => {
+      let page = null
+      let ask = null
+      for (const t = Date.now(); ; await new Promise(resolve => setTimeout(resolve, 200))) {
+        const now = frame.contentDocument
+        if (now && now !== page) { page = now; ask = way(page) }
+        if (ask && await ask('ready', null, 500).catch(() => false)) return ask
+        if (Date.now() - t < (document.hidden ? 55000 : 25000)) continue // out of sight Chrome lets it wait
+        if (!document.hidden) never = Date.now()
+        drop(s)
+        throw new Error('The second page did not come.')
+      }
+    })()
+    return s
+  }
+  function drop (s) { clearTimeout(s.timer); s.frame.remove(); if (second === s) second = null }
+  async function aside (what, args) {
+    if (!second && Date.now() - never < 6e5) throw new Error('The second page did not come.')
+    const s = second ||= bring(args.file)
+    clearTimeout(s.timer)
+    s.busy++
+    try { return await (await s.ask)(what, args) } catch (e) { if (/did not answer/.test(e.message)) drop(s); throw e } finally {
+      if (--s.busy === 0 && second === s) s.timer = setTimeout(drop, stay, s)
+    }
+  }
 
   /** The new words light up for a moment: he sees where they went. */
   async function mark (args) {

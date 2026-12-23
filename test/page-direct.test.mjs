@@ -2,6 +2,7 @@
 // In a real Chrome, on a page that is built like Overleaf's.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { LINE } from '../shared/tint.js'
 import { wait as pause } from './page-lib.mjs'
 import { FILES, LONG, MAIN, desk, until } from './lib/overleaf-desk.mjs'
@@ -184,4 +185,50 @@ test('the source: the words in \\ai{...} have the colour of the PDF, wherever he
     await until(async () => (await coloured(h))[1] === 'rgba(205, 85, 0, 0.14)', 'the same colour again', 30000)
     h.problems.splice(0, 100, ...h.problems.filter(x => !/ERR_|Failed to load/.test(x)))
   }, { direct: true, files: { ...FILES, 'main.tex': marked } })
+})
+
+// Its files as they were; not in the project on GitHub, where nobody had it.
+const OLD = { skip: !fs.existsSync(new URL('lib/ask-1.3', import.meta.url)) }
+test('the extension of before (1.3): the open file changes by itself while the box is open; the rest waits for his click', OLD, async () => {
+  await desk('direct 1.3', async h => {
+    await h.drag(LONG)
+    await h.press('beside')
+    await h.asks('Say this in fewer words.')
+    const LEMMA = 'appendix/proofs/lemma.tex'
+    await h.say([(await h.asked(1)).id], `Shorter.\n=== selected\n${SHORT}\n=== change ${LEMMA}\n<<<<<<<\nThe menu\n=======\nThis menu\n>>>>>>>\n`)
+    await h.sees('Replaced')
+    const now = DEFINED.replace(LONG, '\\ai{' + SHORT + '}')
+    assert.equal(await h.raw(), now)
+    // The other file is not opened behind his back: there is the button.
+    await until(() => h.box(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Replace' && !b.disabled)), 'the button for the other file')
+    assert.deepEqual([await h.p.evaluate(() => window.now), (await h.files())[LEMMA]], ['main.tex', FILES[LEMMA]])
+    await h.shot('36-older')
+    await h.click('Replace')
+    await until(async () => (await h.files())[LEMMA] === FILES[LEMMA].replace('The menu', 'This menu'), 'the other file')
+    await until(async () => (await h.seen()).split('Replaced').length === 3, 'both')
+    // He keeps the one and takes back the other.
+    await h.click('Keep')
+    await until(async () => { const t = await h.p.evaluate(() => window.FILES['main.tex']); return t === DEFINED.replace(LONG, SHORT) }, 'the first one is his now')
+    await until(async () => (await h.box(() => [...document.querySelectorAll('button')].filter(b => b.textContent === 'Keep').length)) === 1, 'one is left')
+    await h.click('Undo', 1)
+    await until(async () => (await h.files())[LEMMA] === FILES[LEMMA], 'the other one is out again')
+  }, { direct: true, before: '1.3' })
+})
+
+test('the extension of before (1.3): nothing changes while the box is closed; when he opens it, the words go in', OLD, async () => {
+  await desk('direct 1.3 closed', async h => {
+    await h.drag(LONG)
+    await h.press('beside')
+    await h.asks('Say this in fewer words.')
+    const { id } = await h.asked(1)
+    await h.p.keyboard.press('Escape')
+    await until(async () => !await h.shown(), 'the box is closed')
+    await h.say([id], 'Shorter.\n=== selected\n' + SHORT + '\n')
+    await until(async () => (await h.button('corner')).text === 'New answer', 'the corner')
+    await pause(1500)
+    assert.equal(await h.raw(), MAIN)
+    await h.press('corner')
+    await h.sees('Replaced')
+    assert.equal(await h.raw(), DEFINED.replace(LONG, '\\ai{' + SHORT + '}'))
+  }, { direct: true, before: '1.3' })
 })

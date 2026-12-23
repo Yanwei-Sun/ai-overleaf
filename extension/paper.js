@@ -6,6 +6,7 @@
 // new installation. A change is made here only if the text is still the very one that the page has seen (v, its number).
 
 (() => {
+  if (window !== window.top && !/^ask-ai-aside( |$)/.test(window.name)) return // but it runs in the second page as well: see aside.js
   // A newer version makes this one go, in a page that stays open (bg.js): there is only one at a time.
   const end = new AbortController()
   const { signal } = end
@@ -47,14 +48,16 @@
     return names.join('/')
   }
 
-  const paths = new Map() // where a file is, from when it was in the list the last time: a closed folder hides what is in it
+  // Where a file is, from when it was in the list the last time: a closed folder hides what is in it. guess: only its name is known.
+  const paths = new Map()
   function file () {
     const id = get('editor.open_doc_id') || ''
     const name = get('editor.open_doc_name') || ''
     const path = id && pathOf(id)
     if (path) paths.set(id, path)
     const known = paths.get(id)
-    return { id, name, path: path || (known?.split('/').at(-1) === name && known) || name }
+    const at = path || (known?.split('/').at(-1) === name && known)
+    return at ? { id, name, path: at } : { id, name, path: name, guess: true }
   }
 
   // ---- the words -----------------------------------------------------------------------------------------------------------
@@ -138,6 +141,20 @@
       if (there()) return { ...state(), opened }
     }
     throw new Error(`${path || 'This file'} did not open.`)
+  }
+
+  /**
+   * All that was written into the open file has arrived at Overleaf. It sends that up to two seconds later, but before it opens
+   * another file at once, and does not open that one until it has been taken: so another one is opened. (Second page only.)
+   */
+  async function saved () {
+    const id = get('editor.open_doc_id')
+    const el = items().find(x => x.dataset.fileType === 'doc' && x.dataset.fileId !== id)
+    if (!el) { await wait(4000); return true }
+    const t = Date.now()
+    ;(el.querySelector('.entity-name') || el).click()
+    while (joined?.id !== el.dataset.fileId || joined.t < t) { if (Date.now() - t > 20000) throw new Error('Overleaf did not save this.'); await wait(50) }
+    return true
   }
 
   const line = r => r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
@@ -304,8 +321,9 @@
   const can = {
     project: () => ({ id: meta('project_id'), name: meta('projectName') || document.title.replace(/ - Online LaTeX Editor Overleaf$/, '') }),
     ready: () => !!editor(),
-    selection, open, change, show, place, tint,
+    selection, open, change, saved, show, place, tint,
     text: async () => { await loaded(); return state() },
+    files: () => items().filter(x => x.dataset.fileType === 'doc').map(x => pathOf(x.dataset.fileId)), // without those in closed folders
     focus: () => { editor()?.focus(); return true },
     // Can a newer version take the place of this one now? Not while the box is open.
     leaves: () => !document.getElementById('ask-claude')?.shadowRoot.querySelector('iframe:not(.away), .note:not([hidden])')

@@ -163,6 +163,35 @@ test('new words that go in by themselves while the button is being renewed: each
   }, { direct: true, files: { ...FILES, 'main.tex': LINES } })
 })
 
+test('new words for another file: the newer version waits until the second page is gone, and then brings its own one', async () => {
+  const OTHER = 'appendix/proofs/lemma.tex'
+  await desk('update aside', async h => {
+    await developer(h)
+    await mark(h)
+    const second = () => h.p.evaluate(() => document.querySelector('#ask-claude').shadowRoot.querySelectorAll('iframe.second').length)
+    const changes = async (n, old, now, all) => {
+      await h.drag(LONG)
+      await h.press('beside')
+      await h.asks('Please change the lemma.')
+      const { id } = await h.asked(n)
+      await h.p.keyboard.press('Escape')
+      await closed(h)
+      await h.say([id], `=== change ${OTHER}\n<<<<<<<\n${old}\n=======\n${now}\n>>>>>>>\n`)
+      await until(() => h.o.files()[OTHER] === `\\begin{lemma}\n${all}\n\\end{lemma}\n`, 'the new words in the other file', 40000).catch(e => { throw new Error(`${e.message}\n${h.o.files()[OTHER]}`) })
+    }
+    await changes(1, 'The menu', 'This menu', '\\ai{This} menu is optimal.')
+    put(h, '7.1')
+    await looked(h)
+    assert.deepEqual([await version(h), await second()], ['', 1])
+    await until(async () => await second() === 0, 'the second page is gone', 30000)
+    await look(h)
+    await has(h, '7.1')
+    await changes(2, 'optimal', 'the best one', '\\ai{This} menu is \\ai{the best one}.')
+    assert.deepEqual([await version(h), await second(), await same(h), await twice(h)], ['7.1', 1, true, []])
+    assert.deepEqual(await h.p.evaluate(() => [window.now, window.epoch]), ['main.tex', 0], 'his own file has stayed open')
+  }, { direct: true, stay: 12000 })
+})
+
 test('while the box is open nothing happens, in none of the papers; after it was closed the newer version comes', async () => {
   await desk('update open', async h => {
     await developer(h)
@@ -236,6 +265,7 @@ test('a paper that Chrome has put to sleep: it does not hold up the others, and 
     await other.p.keyboard.press('Enter')
     assert.ok((await h.asked(1)).block.includes('| awake\n'))
     assert.deepEqual(await twice(other), [])
+    h.problems.splice(0, 100, ...h.problems.filter(x => !/entered Back-Forward Cache/.test(x))) // the line of the stand-in for Overleaf, while it slept
   })
 })
 

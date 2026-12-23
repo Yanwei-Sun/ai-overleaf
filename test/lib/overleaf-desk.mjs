@@ -76,9 +76,12 @@ function hands (p, name) {
  * LaTeX Live online, Overleaf's page, his Chrome with the extension, and a session that listens. key: false: the extension for
  * GitHub, which has no key in it. first: done with every new window before it goes to Overleaf. direct: the new words of an answer
  * go into the paper by themselves, as he has it; without it they wait for a click. gpt: he can choose between Opus (the
- * session that listens) and GPT. log: the one line that the program reports in this test.
+ * session that listens) and GPT. log: the one line that the program reports in this test. before: the extension that he got
+ * earlier, of this version (its files are in this folder), with the program of today. stay: how long the second page is kept (ms).
+ * git: the program gets the paper from Overleaf over Git, as it does for his projects; h.commit() is what Overleaf does there after a
+ * while: all that stands in the paper now is in it.
  */
-export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, log = '' } = {}) {
+export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, log = '', before, stay, git = false } = {}) {
   const dir = path.join(TOOL, 'sandbox', 'test tmp & more', 'ask ' + name)
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
@@ -88,7 +91,13 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
   fs.mkdirSync(data)
   fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Morgan', aiCommand: command.command, aiDirect: direct, ais: [{ id: 'opus' }], ...(gpt ? { aiModel: 'claude-opus-5-6', aiEffort: 'max', ais: [{ id: 'opus' }, { ...codex.ai, quick: 'max' }] } : {}) }))
   fs.writeFileSync(path.join(data, 'port'), String(47189 - process.pid % 6))
-  const s = await online(null, { data, env: { LATEX_LIVE_AGENT: times, ...(gpt ? { CODEX_HOME: codex.home } : {}), ...env } })
+  const depot = path.join(dir, 'git', '0123456789abcdef01234533')
+  const commit = files => {
+    for (const [n, s] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(depot, n)), { recursive: true }); fs.writeFileSync(path.join(depot, n), s) }
+    for (const a of [['init', '-q', '-b', 'master'], ['add', '-A'], ['-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'Update']]) execFileSync('git', a, { cwd: depot })
+  }
+  if (git) commit(files)
+  const s = await online(null, { data, env: { ...(git ? { LATEX_LIVE_OVERLEAF_GIT: path.dirname(depot) + '/' } : {}), LATEX_LIVE_AGENT: times, ...(gpt ? { CODEX_HOME: codex.home } : {}), ...env } })
   const o = await overleaf(files, { at })
   const browsers = []
   let l
@@ -97,6 +106,11 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
     /** The extension as the program packs it now: its folder. manifest: what is different in that of an older one. */
     const pack = (name, args = [], manifest) => {
       execFileSync(process.execPath, [path.join(TOOL, 'scripts', 'extension.mjs'), '--data', data, '--out', path.join(dir, name + '.zip'), ...args])
+      if (stay) fs.appendFileSync(path.join(dir, name, 'config.js'), `ASK.stay = ${stay}\n`)
+      if (before) {
+        fs.rmSync(path.join(dir, name, 'aside.js'), { force: true })
+        fs.cpSync(new URL('ask-' + before, import.meta.url), path.join(dir, name), { recursive: true })
+      }
       if (manifest) { const f = path.join(dir, name, 'manifest.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), ...manifest })) }
       return path.join(dir, name)
     }
@@ -126,7 +140,7 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
     await p.goto(o.url)
     const h = {
       ...hands(p, name),
-      s, o, b, data, dir, command, codex, problems, pack, computer,
+      s, o, b, data, dir, command, codex, problems, pack, computer, commit: () => commit(o.files()),
       get l () { return l },
       set l (x) { l = x },
       say: (...a) => say(data, ...a),

@@ -96,6 +96,8 @@ export function plan (c, was, now, back = false) {
   const [old, fresh] = back ? [c.new, c.old] : [c.old, c.new]
   if (typeof was !== 'string' || !Number.isInteger(c.at)) {
     const i = old ? now.indexOf(old) : -1
+    // The old ones are nowhere, and the new ones are there: so it is done. Not of a few letters, which can stand there by chance.
+    if (i < 0 && fresh.trim().length > 7 && now.split(fresh).length === 2) return { done: true }
     if (i < 0 || now.indexOf(old, i + 1) >= 0) return { gone: true }
     // The new words can contain the old ones: then these stand there also after the change.
     for (let k = 0; k <= fresh.length - old.length; k++) if (k <= i && fresh.length > old.length && fresh.startsWith(old, k) && now.startsWith(fresh, i - k)) return { done: true }

@@ -240,11 +240,12 @@ const program = f => ({ app, conn, author, closed }, o) => {
 }
 api['agent.listen'] = program((line, { line: key, ...o }, closed) => (key ? Line.of(line.app, String(key)) : line).listen(o, closed))
 // An answer goes to where the question came from, whichever session it is from.
-api['agent.answer'] = program((line, o) => (line.app.overleaf.lineFor(String(o.id)) || line).answer(o))
+api['agent.answer'] = program(async (line, o) => { await line.app.overleaf.settled(String(o.id)); return (line.app.overleaf.lineFor(String(o.id)) || line).answer(o) })
 // Projects of Overleaf whose questions a session wants to have; and all that are known, with the session that each one has.
 api['agent.connect'] = program((line, o) => line.app.overleaf.connect(o))
 api['agent.free'] = program((line, o) => line.app.overleaf.free(o))
 api['agent.projects'] = program(line => line.app.overleaf.list())
+api['agent.twins'] = program((line, o) => line.app.overleaf.twins(o))
 api['agent.offer'] = program((line, o) => line.app.overleaf.offer(o))
 // He has said the number that the button on a new computer shows (bridge/allow.mjs).
 api['ask.allow'] = program((line, { code }) => line.app.allow(code))

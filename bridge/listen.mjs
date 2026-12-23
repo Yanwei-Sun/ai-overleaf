@@ -19,7 +19,8 @@
 // session of its own. Which one this session is follows from its model; --ai says something else.
 //
 // A question from Overleaf (kind "overleaf"): nothing can be edited there from here. New words for the paper go into the
-// answer, below a line "=== selected" or "=== change <file>" (say.mjs says how), and he puts them in with one click.
+// answer, below a line "=== selected" or "=== change <file>" (say.mjs says how), and they go in by themselves. A question that is
+// "from LaTeX Live itself": the paper has two versions (projects.mjs --twins), and one of them still needs a change.
 //
 // How a message looks, and that nothing in it can be taken for a line of ours: block.mjs.
 

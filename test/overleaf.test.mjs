@@ -135,6 +135,11 @@ test('new words that go in by themselves: one window has them for a while; then 
   assert.deepEqual([other.mine, other.paint], [[], {}])
   assert.ok(other.wait > 5000 && other.wait <= 20000, String(other.wait))
   assert.deepEqual((await f.ask('claim', { changes: all, page: 'a' })).mine, all, 'the same window may go on')
+  // The session answers once more while they are just going in: that waits, and does not take their place.
+  const again = say(f.s.data, [id], 'Better.\n=== selected\nWe compare four formats.\n')
+  await new Promise(resolve => setTimeout(resolve, 700))
+  assert.equal((await f.thread(thread)).messages.length, 2)
+  assert.deepEqual((await now()).map(c => c.id), all)
   // One went in. The other one did not: from now on it waits for his click.
   const copy = () => fs.readFileSync(path.join(f.s.data, 'overleaf', P.id, 'main.tex'), 'utf8')
   const u = await f.ask('used', { change: one.id, ai: true })
@@ -142,6 +147,10 @@ test('new words that go in by themselves: one window has them for a while; then 
   assert.equal(copy(), WHOLE.replace('We compare two formats.', 'We compare \\ai{three} formats.'))
   assert.deepEqual((({ used, auto }) => [used, auto])(await f.ask('used', { change: two.id, hold: true })), [null, undefined])
   assert.deepEqual(await f.ask('claim', { changes: all, page: 'b' }), { mine: [], wait: 0, paint: {} })
+  assert.equal((await again).code, 0)
+  const better = (await f.thread(thread)).messages[2]
+  assert.deepEqual([better.text, better.changes.map(c => [c.old, c.new, c.auto])], ['Better.', [['We compare three formats.', 'We compare four formats.', true]]])
+  await f.ask('used', { change: better.changes[0].id, hold: true })
   assert.equal(copy(), WHOLE.replace('We compare two formats.', 'We compare \\ai{three} formats.'))
   // Whoever answers next reads the words, not the marks.
   const next = await f.send('and now?', { thread, file: undefined, selection: undefined, at: undefined, whole: WHOLE.replace('We compare two formats.', 'We compare \\ai{three} formats.'), ...{ file: FILE } })
@@ -181,7 +190,12 @@ test('the colour of the AI: where the paper has it, which files need it first, a
   const has = async files => { for (const [n, whole] of Object.entries(files)) await f.send('x', { file: { id: FILE.id, name: n.split('/').at(-1), path: n }, whole, selection: '', at: 0 }) }
   const paint = file => f.ask('paint', { file })
   const paper = (before, more = '') => `\\documentclass{article}\n${before}\\begin{document}\n\\input{sections/intro}\n${more}\\end{document}\n`
-  assert.deepEqual([(await f.ask('wait', { wait: 0 })).color, await paint('main.tex')], [AI.rgb, { on: false, line: [], color: null }], 'nobody knows the paper yet')
+  assert.deepEqual([(await f.ask('wait', { wait: 0 })).color, await paint('main.tex')], [AI.rgb, { on: false, line: [], color: null, unknown: true }], 'nobody knows the paper yet')
+  // The page has found its main file in Overleaf.
+  await f.ask('main', { file: 'main.tex', text: paper('') })
+  assert.deepEqual(await paint('sections/intro.tex'), { on: true, line: ['main.tex'], color: AI.rgb })
+  await f.ask('main', { file: '../../main.tex', text: paper('') }).catch(() => {})
+  assert.ok(!fs.existsSync(path.join(f.s.data, 'main.tex')))
   await has({ 'SIG/main.tex': paper('\\input{macros}\n'), 'SIG/macros.tex': '\\colorlet{aicolor}{red}\n\\newcommand{\\ai}[1]{{\\color{aicolor}#1}}\n', 'SIG/sections/intro.tex': 'Words.\n', 'MS/main.tex': paper(''), 'MS/sections/intro.tex': 'Words.\n', 'MS/sections/old.tex': 'Nobody reads this one.\n', 'refs.bib': '@book{x}\n' })
   assert.deepEqual((await f.ask('wait', { wait: 0 })).color, [255, 0, 0])
   assert.deepEqual(await paint('SIG/sections/intro.tex'), { on: true, line: [], color: [255, 0, 0] })
@@ -487,6 +501,35 @@ test('a session gives a project back: what is still open goes to a new Claude, a
   assert.equal(projects('--free', P.id), `A new AI answers in "${P.name}" from now on.\n`, 'nothing to give back is no mistake')
   assert.throws(() => execFileSync(process.execPath, [path.join(TOOL, 'bridge', 'projects.mjs'), '--free', 'no such name', f.s.data], { encoding: 'utf8', stdio: 'pipe' }), e => e.status === 1 && /has the name "no such name"/.test(e.stderr))
   await chat.kill()
+  await f.stop()
+})
+
+test('Git clears away in the copy just when a text is written there', async () => {
+  const base = path.join(TOOL, 'sandbox', 'test tmp & more', 'overleaf git busy') + '/'
+  fs.rmSync(base, { recursive: true, force: true })
+  fs.mkdirSync(base + P.id, { recursive: true })
+  fs.mkdirSync(base + 'bin')
+  fs.writeFileSync(base + P.id + '/main.tex', 'an older text\n')
+  for (const a of [['init', '-q', '-b', 'master'], ['add', '-A'], ['-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'one']]) execFileSync('git', a, { cwd: base + P.id })
+  // For a second and a half it takes away whatever it does not know, as soon as that is there.
+  const real = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim()
+  fs.writeFileSync(base + 'bin/git', `#!/bin/sh
+for x in "$@"; do
+  case "$x" in
+    --work-tree=*) folder="\${x#--work-tree=}" ;;
+    clean) exec /usr/bin/perl -MTime::HiRes=time -e 'chdir shift; my $end = time + 1.5; while (time < $end) { unlink glob("main.tex.*") }' "$folder" ;;
+  esac
+done
+exec "${real}" "$@"
+`, { mode: 0o755 })
+  const f = await desk('overleaf git busy desk', { more: { LATEX_LIVE_OVERLEAF_GIT: base, PATH: `${base}bin:${process.env.PATH}` } })
+  await f.ask('opened')
+  const copy = path.join(f.s.data, 'overleaf', P.id, 'main.tex')
+  await wait(() => fs.existsSync(copy), 'the paper')
+  for (let n = 0; n < 200; n++) {
+    await f.ask('main', { file: 'main.tex', text: `text ${n}\n` })
+    assert.equal(fs.readFileSync(copy, 'utf8'), `text ${n}\n`)
+  }
   await f.stop()
 })
 
@@ -961,4 +1004,133 @@ test('a session is one AI in a project: by its model, or as it says; a Codex ses
   assert.equal((await f.thread(a.thread)).messages[1].text, 'Here.')
   await m.kill()
   await f.stop()
+})
+
+test('two versions of one paper in two folders: a change goes into both; where the other one has other words, the session does it', async () => {
+  const base = path.join(TOOL, 'sandbox', 'test tmp & more', 'overleaf twins') + '/'
+  fs.rmSync(base, { recursive: true, force: true })
+  const repo = base + P.id
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', ...a], { cwd: repo, encoding: 'utf8' })
+  const MAIN = '\\documentclass{article}\n\\newcommand{\\ai}[1]{{\\color{blue}#1}}\n\\begin{document}\n\\input{sections/intro}\n\\end{document}\n'
+  const ONE = 'Farmers price each task that an uncle completes. The guest pays a tea.\n\nWe compare two formats. The farmer cannot see the type of the guest.\n\nOnly here: the version for the seminar in January.\n'
+  const TWO = 'Farmers price each task that an uncle completes. The guest pays a tea.\n\nIn this paper, we compare two formats. The farmer cannot see the type of the guest.\n'
+  const files = { 'SIG/main.tex': MAIN, 'SIG/sections/intro.tex': ONE, 'SIG/note.tex': 'A note that only one has.\n', 'MS/main.tex': MAIN, 'MS/sections/intro.tex': TWO }
+  for (const [n, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(repo, n)), { recursive: true }); fs.writeFileSync(path.join(repo, n), t) }
+  git('init', '-q', '-b', 'master'); git('add', '-A'); git('commit', '-qm', 'one')
+  const f = await desk('overleaf twins desk', { more: { LATEX_LIVE_OVERLEAF_GIT: base } })
+  const l = await listening(f)
+  const there = path.join(f.s.data, 'overleaf', P.id)
+  await f.ask('opened')
+  await wait(() => fs.existsSync(there + '/MS/sections/intro.tex'), 'the paper')
+  // The setting.
+  const set = (...a) => projects(f.s.data, ['--twins', ...a])
+  assert.match((await set(P.id, 'SIG', 'None')).err, /There is no folder None\//)
+  assert.match((await set(P.id)).err, /--twins <project> <folder> <folder>/)
+  assert.match((await set(P.id, 'SIG', 'SIG/sections')).err, /side by side/)
+  assert.equal((await set(P.id, 'SIG', '/MS/')).out, '"A paper & notes": SIG/ and MS/ are two versions of one paper.\n')
+  assert.match((await projects(f.s.data, [])).out, /  \(SIG\/ = MS\/\)\n/)
+
+  const INTRO = { id: 'f'.repeat(24), name: 'intro.tex', path: 'SIG/sections/intro.tex' }
+  let n = 0
+  /** What went into the paper is in Overleaf's Git a moment later. */
+  const commit = () => { for (const n of Object.keys(files)) fs.writeFileSync(path.join(repo, n), text(n)); git('commit', '-qam', 'more', '--allow-empty') }
+  const text = (file = 'SIG/sections/intro.tex') => fs.readFileSync(path.join(there, file), 'utf8')
+  /** He asks about these words, and the session answers. Gives the answer, and how the question was printed. */
+  const ask = async (words, answer, o = {}) => {
+    const whole = text()
+    commit()
+    const { thread, id } = await f.send('shorter', { file: INTRO, whole, selection: words, at: whole.indexOf(words), ...o })
+    await wait(() => ids(l).length === n + 1, 'printed'); n++
+    const r = await say(f.s.data, [id, answer])
+    assert.equal(r.code, 0, r.err)
+    const { messages } = await f.thread(thread)
+    return { thread, id, a: messages.findLast(m => m.role === 'ai'), block: l.out.split(/^(?=LaTeX Live )/m).at(-1) }
+  }
+  const short = ({ file, old, new: fresh, at, auto, twin }) => [file.path, old, fresh, at, !!auto, !!twin]
+
+  // The same words: two changes, and the second one says whose it is.
+  const one = await ask('The guest pays a tea.', '=== selected\nA mint tea comes first.\n')
+  assert.match(one.block, /^the other version: "MS\/sections\/intro\.tex"\. A change goes there too/m)
+  assert.deepEqual(one.a.changes.map(short), [['SIG/sections/intro.tex', 'The guest pays a tea.', 'A mint tea comes first.', 49, true, false], ['MS/sections/intro.tex', 'The guest pays a tea.', 'A mint tea comes first.', 49, true, true]])
+  assert.equal(one.a.changes[1].twin, one.a.changes[0].id)
+  assert.equal(await f.ask('was', { base: one.a.changes[1].base }), TWO)
+  for (const c of one.a.changes) await f.ask('used', { change: c.id, ai: true })
+  assert.deepEqual([text(), text('MS/sections/intro.tex')], [ONE, TWO].map(s => s.replace('The guest pays a tea.', '\\ai{A mint tea comes first.}')))
+  // A few words are found by what stands beside them; with a mark in the other version as well.
+  const two = await ask('compare', '=== selected\nstudy\n')
+  assert.deepEqual(two.a.changes.map(short)[1], ['MS/sections/intro.tex', 'compare', 'study', text('MS/sections/intro.tex').indexOf('compare'), true, true])
+  const three = await ask('\\ai{A mint tea comes first.}', '=== selected\nThe tea comes later.\n')
+  assert.deepEqual(three.a.changes.map(c => [c.file.path, c.old]), [['SIG/sections/intro.tex', '\\ai{A mint tea comes first.}'], ['MS/sections/intro.tex', '\\ai{A mint tea comes first.}']])
+  // At the cursor, between the same words.
+  const four = await ask('', '=== selected\nThis is new.\n', { at: text().indexOf(' The farmer cannot') })
+  assert.deepEqual(four.a.changes.map(short)[1].slice(0, 4), ['MS/sections/intro.tex', '', four.a.changes[0].new, text('MS/sections/intro.tex').indexOf(' The farmer cannot')])
+  // Whoever answers can give both himself.
+  const five = await ask('The farmer cannot see the type of the guest.', '=== selected\nThe type is hidden.\n=== change MS/sections/intro.tex\n<<<<<<<\nThe farmer cannot see\n=======\nNobody sees\n>>>>>>>\n')
+  assert.deepEqual(five.a.changes.map(c => [c.file.path, c.new, c.twin]), [['SIG/sections/intro.tex', 'The type is hidden.', undefined], ['MS/sections/intro.tex', 'Nobody sees', undefined]])
+
+  // It says something of that file, but not of these words; or that it is for this version alone.
+  const both = await ask('The farmer cannot see the type of the guest.', '=== selected\nThe type is hidden.\n=== change MS/sections/intro.tex\n<<<<<<<\nIn this paper, we\n=======\nHere, we\n>>>>>>>\n')
+  assert.deepEqual(both.a.changes.map(c => [c.file.path, c.new, !!c.twin]), [['SIG/sections/intro.tex', 'The type is hidden.', false], ['MS/sections/intro.tex', 'The type is hidden.', true], ['MS/sections/intro.tex', 'Here, we', false]])
+  const alone = await ask('The farmer cannot see the type of the guest.', 'Only here.\n=== selected\nThe type is hidden.\n=== one version\n')
+  assert.deepEqual([alone.a.text, alone.a.changes.map(c => [c.file.path, c.new, c.alone])], ['Only here.', [['SIG/sections/intro.tex', 'The type is hidden.', undefined]]])
+
+  // Other words there: as soon as the change is in, the session hears of it. He does not see that question as one of his.
+  const six = await ask('Only here: the version for the seminar in January.', '=== selected\nOnly here.\n')
+  assert.match(six.block, /^the other version: "MS\/sections\/intro\.tex", with other words at this place\./m)
+  assert.deepEqual(six.a.changes.map(short), [['SIG/sections/intro.tex', 'Only here: the version for the seminar in January.', 'Only here.', text().indexOf('Only here'), true, false]])
+  await f.ask('used', { change: six.a.changes[0].id, ai: true })
+  await wait(() => ids(l).length === n + 1, 'the session hears it'); n++
+  const block = l.out.split(/^(?=LaTeX Live )/m).at(-1)
+  assert.match(block, /^LaTeX Live overleaf message \w+ from LaTeX Live itself, not from Morgan\n/)
+  assert.match(block, /^at: "MS\/sections\/intro\.tex"\n/m)
+  assert.match(block, /^old words:\n> Only here: the version for the seminar in January\.\nnew words:\n> Only here\.\n/m)
+  assert.match(block, /^message:\n\| This is from LaTeX Live, not from Morgan\. .*SIG\/sections\/intro\.tex.*MS\/sections\/intro\.tex/m)
+  assert.equal((await f.thread(six.thread)).messages.at(-1).twin, six.a.changes[0].id)
+  assert.equal((await say(f.s.data, [ids(l).at(-1), '=== change MS/sections/intro.tex\n<<<<<<<\nIn this paper, we\n=======\nWe\n>>>>>>>\n'])).code, 0)
+  const last = (await f.thread(six.thread)).messages.at(-1)
+  assert.deepEqual([last.role, last.changes.map(short)], ['ai', [['MS/sections/intro.tex', 'In this paper, we', 'We', text('MS/sections/intro.tex').indexOf('In this'), true, false]]], 'and it does not come back to the first one')
+  // A further question is about his words, and the session does not read there that he had said that.
+  await f.send('and now?', { thread: six.thread, file: INTRO, whole: text() })
+  await wait(() => ids(l).length === n + 1, 'printed'); n++
+  const next = l.out.split(/^(?=LaTeX Live )/m).at(-1)
+  assert.ok(next.includes('selected:\n> Only here.\n') && !next.includes('This is from LaTeX Live'), next)
+  await say(f.s.data, [ids(l).at(-1), 'Yes.'])
+
+  // He takes the change out again before the session has done it: it is over there as well.
+  const seven = await ask('Only here.', '=== selected\nHere.\n')
+  await f.ask('used', { change: seven.a.changes[0].id })
+  await wait(() => ids(l).length === n + 1, 'the session hears it'); n++
+  await f.ask('used', { change: seven.a.changes[0].id, on: false })
+  await wait(() => l.out.includes(`he has taken back message ${ids(l).at(-1)}`), 'it is over')
+  assert.equal((await f.thread(seven.thread)).messages.length, 2)
+
+  // Somebody has written there meanwhile, so that it does not go in: the session does it, and the change is gone from his list.
+  const eight = await ask('Farmers price each task', '=== selected\nA farmer prices each task\n')
+  assert.equal(eight.a.changes.length, 2)
+  await f.ask('used', { change: eight.a.changes[0].id })
+  await f.ask('used', { change: eight.a.changes[1].id, hold: true, lost: true })
+  await wait(() => ids(l).length === n + 1, 'the session hears it'); n++
+  assert.deepEqual((await f.thread(eight.thread)).messages.find(m => m.id === eight.a.id).changes.map(c => c.file.path), ['SIG/sections/intro.tex'])
+  await say(f.s.data, [ids(l).at(-1), 'It has other words, and needs nothing.'])
+
+  // A file that only one of them has; and new words without a question.
+  const nine = await say(f.s.data, ['--overleaf', P.id, '--direct', '=== change SIG/note.tex\n<<<<<<<\nonly one\n=======\njust one\n>>>>>>>\n=== change MS/sections/intro.tex\n<<<<<<<\nthat an uncle completes\n=======\nthat it completes\n>>>>>>>\n'])
+  assert.deepEqual([nine.code, nine.out], [0, 'It goes into the paper as soon as he has it open.\n'])
+  const offer = (await f.all()).at(-1).messages[0]
+  assert.deepEqual(offer.changes.map(c => [c.file.path, !!c.auto, !!c.twin]), [['SIG/note.tex', true, false], ['MS/sections/intro.tex', true, false], ['SIG/sections/intro.tex', true, true]])
+
+  // A new AI hears of the other version too; nobody is connected then, and nothing is said of what it did not do.
+  await l.kill()
+  f.command.answer('=== selected\nHere.\n')
+  const ten = await f.send('Fix the grammar.', { quick: true, file: INTRO, whole: text(), selection: 'Only here.', at: text().indexOf('Only here.') })
+  await wait(async () => (await f.thread(ten.thread)).messages.length === 2, 'answered')
+  assert.match(f.command.calls().at(-1).input, /\nMS\/sections\/intro\.tex is another version of this file\. It has other words at this place\. If something changes here, give the change for that file as well, in its own words: "=== change MS\/sections\/intro\.tex"\. Only if the user wants it in one version alone, write the line "=== one version" at the end\.\n\nRequest: Fix the grammar\.\n$/)
+  // The page knows only the name of the file, because it has never seen its folder: the text says which one it is.
+  for (const [n, whole] of [['SIG/sections/intro.tex', text().replace('Farmers price', 'All farmers price')], ['MS/sections/intro.tex', text('MS/sections/intro.tex')], ['intro.tex', 'Something quite different, in a file that is new.\n']]) {
+    const { thread } = await f.send('Fix the grammar.', { quick: true, file: { ...INTRO, path: 'intro.tex', guess: true }, whole, selection: 'x', at: null })
+    assert.equal((await f.thread(thread)).messages[0].file.path, n)
+  }
+  assert.equal((await set(P.id, 'none')).out, '"A paper & notes": no two versions.\n')
+  await f.stop()
+  fs.rmSync(base, { recursive: true, force: true })
 })
