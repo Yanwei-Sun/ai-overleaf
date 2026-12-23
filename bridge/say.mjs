@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+// Answers a message from LaTeX Live, or says that somebody works on it:
+//
+//   node bridge/say.mjs <id> "The answer"            or the answer on stdin (best with <<'END')
+//   node bridge/say.mjs <id> --working "shortening the second paragraph"
+//
+// To a question from Overleaf the answer can carry new words for the paper; he puts them in with one click:
+//
+//   node bridge/say.mjs <id> <<'END'
+//   One sentence, if he must know something.
+//   === selected
+//   the new text for exactly the words that he had selected
+//   === change sections/model.tex
+//   <<<<<<<
+//   words as they are in that file now (only once in it; without a name: the file that he had open)
+//   =======
+//   the new ones
+//   >>>>>>>
+//   END
+//
+//   node bridge/say.mjs --overleaf <project> <<'END'      the same without a question: it waits for him in Overleaf
+//
+// Answering again replaces the answer, unless he has put new words of it into the paper already: then it stands below it, and
+// "=== selected" means what stands there now. An answer that cannot be used is refused with the reason. --data: another data folder. --name, --model: another name, or model, than that of the one who listens.
+// If LaTeX Live is just being started again, it waits for up to a minute.
+
+import path from 'node:path'
+import { DATA, WHO, call, sleep } from './lib.mjs'
+import { model } from './model.mjs'
+
+const fail = (text, code = 1) => { console.error(text); process.exit(code) }
+const words = []
+const o = {}
+const args = process.argv.slice(2)
+for (let i = 0; i < args.length; i++) {
+  const a = args[i]
+  if (a === '--') { words.push(...args.slice(i + 1)); break }
+  if (a === '--working') { o.done = false; if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) o.doing = args[++i] } else if (a === '--data') o.data = args[++i]
+  else if (a === '--name') o.name = args[++i]
+  else if (a === '--model') o.model = args[++i]
+  else if (a === '--overleaf') o.overleaf = args[++i]
+  else words.push(a)
+}
+const id = o.overleaf || words.shift()
+if (!id || (!o.overleaf && !/^\w+$/.test(id))) fail('node bridge/say.mjs <id> [--working "what"] [answer, or the answer on stdin]', 2)
+let text = words.join(' ')
+if (text === '-' || (!text && o.done !== false)) {
+  if (process.stdin.isTTY) fail('There is no answer.', 2)
+  // A shell that leaves its own input open must not keep us for ever.
+  const parts = []
+  const timer = setTimeout(() => { if (!parts.length) fail('There is no answer: nothing came on stdin.', 2) }, 15000)
+  for await (const d of process.stdin) parts.push(d)
+  clearTimeout(timer)
+  text = Buffer.concat(parts).toString('utf8')
+}
+if (!text.trim() && o.done !== false) fail('There is no answer.', 2)
+
+for (const start = Date.now(); ;) {
+  try {
+    if (o.overleaf) { await call(path.resolve(o.data || DATA), 'agent.offer', { project: id, who: WHO, text, model: o.model ?? model(), ...(o.name ? { name: o.name } : {}) }, 20000); console.log('It waits for him in Overleaf.'); break }
+    const r = await call(path.resolve(o.data || DATA), 'agent.answer', { id, who: WHO, model: o.model ?? model(), done: o.done !== false, ...(o.doing ? { doing: o.doing } : {}), ...(o.name ? { name: o.name } : {}), ...(text.trim() ? { text } : {}) }, 20000)
+    console.log((o.done === false ? 'He sees that you work on it.' : 'He has the answer.') + (r.other ? ' He had asked another AI in the meantime.' : ''))
+    break
+  } catch (e) {
+    if (e.told) fail(e.message)
+    if (Date.now() - start > (Number(process.env.LATEX_LIVE_PATIENCE) || 60000)) fail('LaTeX Live cannot be reached: ' + (e.cause?.code || e.message))
+    await sleep(500)
+  }
+}

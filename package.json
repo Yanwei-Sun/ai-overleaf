@@ -1,0 +1,30 @@
+{
+  "name": "ai-overleaf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ask your AI about selected words in Overleaf",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node online/keep.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "chokidar": "6.0.0",
+    "diff-match-patch": "1.0.5",
+    "katex": "0.19.1",
+    "ws": "8.23.1",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "lucide-static": "1.88.0",
+    "puppeteer-core": "26.0.0"
+  }
+}

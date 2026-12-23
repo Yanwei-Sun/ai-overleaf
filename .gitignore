@@ -1,0 +1,7 @@
+node_modules
+dist/
+data/
+sandbox/
+.wrangler/
+.DS_Store
+._*
