@@ -161,7 +161,7 @@ export class Compiler {
       const cache = await this._packages()
       if (this.stopped) return { code: null, text: '' }
       env = { ...env, TECTONIC_CACHE_DIR: cache }
-      ;[cmd, all] = jail(cmd, args, { read: [this.project.root], write: [this.out, cache] })
+      ;[cmd, all] = jail(cmd, args, { read: [this.project.root], write: [this.out, cache], net: !cached })
     }
     return new Promise((resolve, reject) => {
       const p = spawn(cmd, all, { cwd: path.dirname(abs), env, stdio: ['ignore', 'pipe', 'pipe'] })

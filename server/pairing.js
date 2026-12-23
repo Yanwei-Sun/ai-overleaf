@@ -6,20 +6,27 @@ import crypto from 'node:crypto'
 
 const COUNTS = 15 * 60e3 // so long a number counts
 const MOST = 40 // at one time; the oldest one makes room
+const MANY = 3000 // in half an hour: then somebody only tries them out, and there are no more for a while
 
 export class Pairing {
-  constructor ({ now = Date.now } = {}) { this.now = now; this.open = new Map() }
+  constructor ({ now = Date.now } = {}) { this.now = now; this.open = new Map(); this.given = new Map() }
 
   _end (id) { const x = this.open.get(id); this.open.delete(id); for (const f of [...(x?.waits || [])]) f() }
-  _old () { for (const [id, x] of this.open) if (this.now() - x.t > COUNTS) this._end(id) }
+  _old () {
+    for (const [id, x] of this.open) if (this.now() - x.t > COUNTS) this._end(id)
+    for (const [code, t] of this.given) { if (this.now() - t <= 2 * COUNTS) break; this.given.delete(code) }
+  }
 
   /** A browser that has no key: the number that it shows, and what it waits with. */
   begin (who) {
     this._old()
+    if (this.given.size >= MANY) throw new Error('Too many computers ask for a number right now. Please try again in half an hour.')
     while (this.open.size >= MOST) this._end(this.open.keys().next().value)
-    const taken = new Set([...this.open.values()].map(x => x.code))
+    // A number that has made room is still on his screen, and he may say it a moment later. So nobody else gets the same one:
+    // otherwise a stranger who asks for many of them could be the one that he connects.
     let code
-    do code = String(crypto.randomInt(1000, 10000)); while (taken.has(code))
+    do code = String(crypto.randomInt(1000, 10000)); while (this.given.has(code))
+    this.given.set(code, this.now())
     const id = crypto.randomBytes(24).toString('base64url')
     this.open.set(id, { code, who, t: this.now(), key: null, waits: new Set() })
     return { id, code }

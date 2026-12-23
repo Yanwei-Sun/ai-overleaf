@@ -274,7 +274,9 @@ export class Server {
     try { o = JSON.parse((await body(req, early ? 4000 : 12e6)).toString('utf8') || '{}') } catch { return say(400, { error: 'Not valid.' }) }
     if (early) {
       const { pairing } = this.app
-      return say(200, { result: method === 'connect' ? { ...pairing.begin(browser(req.headers['user-agent'])), ai: Line.of(this.app).name } : await pairing.wait(typeof o?.id === 'string' ? o.id : '', 25000, f => res.once('close', f)) })
+      try {
+        return say(200, { result: method === 'connect' ? { ...pairing.begin(browser(req.headers['user-agent'])), ai: Line.of(this.app).name } : await pairing.wait(typeof o?.id === 'string' ? o.id : '', 25000, f => res.once('close', f)) })
+      } catch (e) { return say(429, { error: e.message }) }
     }
     // By this a page that stays open for days sees that there is a newer one.
     try { this.askPage ??= /name="build" content="(\w+)"/.exec(fs.readFileSync(page, 'utf8'))?.[1] || '' } catch {}

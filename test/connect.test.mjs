@@ -39,11 +39,21 @@ test('a number counts for 15 minutes, for one browser, and there are never two o
   assert.equal(p.open.size, 40)
   const now = all.slice(-40).map(x => x.code)
   assert.equal(new Set(now).size, 40)
+  // A number that had to make room is never given to another browser while he may still read it on his screen.
+  assert.equal(new Set([first, ...all].map(x => x.code)).size, 501)
+  assert.throws(() => p.allow(first.code, 'K'), /No computer shows/)
   // Pages that wait again and again with the same one do not pile up either.
   const many = Array.from({ length: 50 }, () => p.wait(all.at(-1).id, 5000))
   assert.ok(p.open.get(all.at(-1).id).waits.size <= 4)
   p.allow(all.at(-1).code, 'Z')
   assert.equal((await Promise.all(many)).filter(x => x.key === 'Z').length, 4)
+  // Without end there are none at all for a while, and half an hour later there are again.
+  assert.throws(() => { for (;;) p.begin('flood') }, /Too many computers/)
+  assert.ok(p.given.size <= 3000)
+  assert.throws(() => p.begin('he'), /Too many computers/)
+  t += 30 * 60e3 + 1
+  assert.match(p.begin('he').code, /^\d{4}$/)
+  assert.equal(p.given.size, 1)
 })
 
 test('which browser it is', () => {
