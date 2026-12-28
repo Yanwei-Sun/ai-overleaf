@@ -53,6 +53,10 @@ node bridge/projects.mjs --connect https://www.overleaf.com/project/… --codex 
 
 Short requests such as "explain" or "fix grammar" always go to a new AI, because it answers in seconds.
 
+## A link to one file
+
+Overleaf has no link to a single file of a project. With the button there is one: put `#file=` and the path of the file behind the address of the project, for instance `https://www.overleaf.com/project/<number of the project>#file=sections/model.tex`. Overleaf then opens with that file. Without the button, such a link opens the project as usual.
+
 ## Updates
 
 They come by themselves. Each computer looks here every 15 minutes, and the button in Chrome renews itself as soon as its box is closed. Overleaf need not be loaded again.

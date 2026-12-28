@@ -329,6 +329,25 @@
     leaves: () => !document.getElementById('ask-claude')?.shadowRoot.querySelector('iframe:not(.away), .note:not([hidden])')
   }
 
+  // ---- a link that names a file -----------------------------------------------------------------------------------------
+
+  // .../project/<id>#file=folder/name.tex opens that file, as a click in the list of files would. Overleaf itself has no such
+  // link: it opens the file that was open the last time. Once per link: the address is as before afterwards, so that loading
+  // the page again later leaves him where he is.
+  async function link () {
+    if (window !== window.top) return
+    const m = /^#file=([^&]+)$/.exec(location.hash)
+    if (!m) return
+    let path
+    try { path = decodeURIComponent(m[1]).replace(/^\/+/, '') } catch { return }
+    history.replaceState(history.state, '', location.pathname + location.search)
+    // Overleaf opens its own file first: a click before that would be undone by it. A picture that was open has no editor.
+    for (const t = Date.now(); !signal.aborted && !(items().length && (editor() || Date.now() - t > 15000)); await wait(200)) if (Date.now() - t > 60000) return
+    if (!signal.aborted) await open({ file: { path } }).catch(() => {})
+  }
+  link()
+  window.addEventListener('hashchange', link, { signal })
+
   document.addEventListener('ask-claude:do', async e => {
     let q
     try { q = JSON.parse(e.detail) } catch { return }

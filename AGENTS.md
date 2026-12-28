@@ -4,7 +4,7 @@
 
 | Folder | What is in it |
 |---|---|
-| `extension/` | the button: `box.js` (button and frame), `paper.js` (reads and changes the text in Overleaf), `aside.js` (a second page of the project, out of sight, for the files that are not open), `bg.js` and `life.js` (a newer version takes the place of the older one by itself), `config.js` (the address of the server) |
+| `extension/` | the button: `box.js` (button and frame), `paper.js` (reads and changes the text in Overleaf, and opens the file that a link names: `…/project/<number>#file=folder/name.tex`), `aside.js` (a second page of the project, out of sight, for the files that are not open), `bg.js` and `life.js` (a newer version takes the place of the older one by itself), `config.js` (the address of the server) |
 | `client/` | the page inside the box; the server gives it out |
 | `server/` | the server. It calls itself LaTeX Live: a part of it belongs to an editor that is not in this project |
 | `bridge/` | the programs with which a session connects and answers |

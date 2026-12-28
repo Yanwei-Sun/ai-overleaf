@@ -146,8 +146,8 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
       say: (...a) => say(data, ...a),
       /** The n-th question as the session gets it: { id, block }. */
       asked: async n => { const r = await until(() => { const x = l.out.split(/^(?=LaTeX Live )/m).filter(b => / overleaf message /.test(b)); return x.length >= n && x[n - 1] }, `question ${n}`).catch(async e => { await h.shot('failed ' + name); throw new Error(`${e.message}\n${l.out}\nIn the box:\n${await h.seen()}`) }); return { id: /message (\w+)/.exec(r)[1], block: r } },
-      /** The paper once more: in another tab ('tab') or window ('window') of this browser, or on another computer (on). */
-      again: async (type, on = b) => { const p = await page(on, type); await p.goto(o.url); return ready(hands(p, name)) }
+      /** The paper once more: in another tab ('tab') or window ('window') of this browser, or on another computer (on). link: what stands behind its address, '#file=…'. */
+      again: async (type, on = b, link = '') => { const p = await page(on, type); await p.goto(o.url + link); return ready(hands(p, name)) }
     }
     await ready(h)
     await f(h)
