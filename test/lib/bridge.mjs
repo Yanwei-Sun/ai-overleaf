@@ -60,13 +60,22 @@ export async function look (f, run, open = false) {
   return messages
 }
 
+/** A program in this folder that Node runs. Windows starts it with a .cmd file, as npm makes them. Returns its path without that end. */
+function script (folder, name, text) {
+  fs.mkdirSync(folder, { recursive: true })
+  const f = path.join(folder, name)
+  if (process.platform === 'win32') { fs.writeFileSync(f + '.mjs', text); fs.writeFileSync(f + '.cmd', `@"${process.execPath}" "%~dp0\\${name}.mjs" %*\r\n`) } else fs.writeFileSync(f, `#!${process.execPath}\n${text}`, { mode: 0o755 })
+  return f
+}
+
 /** A small program in place of `claude`: it notes what it was asked and answers with what is in the file `answer`. */
 export function standIn (folder) {
-  fs.mkdirSync(folder, { recursive: true })
-  const f = path.join(folder, 'claude')
-  fs.writeFileSync(f, `#!${process.execPath}
+  const f = script(folder, 'claude', `
 import fs from 'node:fs'
 const dir = import.meta.dirname
+const mine = dir + '/running ' + process.pid
+fs.writeFileSync(mine, '')
+process.on('exit', () => fs.rmSync(mine, { force: true }))
 let input = ''
 process.stdin.on('data', d => { input += d }).on('end', async () => {
   fs.appendFileSync(dir + '/calls.jsonl', JSON.stringify({ args: process.argv.slice(2), input, cwd: process.cwd() }) + '\\n')
@@ -80,11 +89,13 @@ process.stdin.on('data', d => { input += d }).on('end', async () => {
   say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } }, session_id })
   say({ type: 'result', subtype: 'success', is_error: false, result: answer, session_id })
 })
-`, { mode: 0o755 })
+`)
   return {
     command: `"${f}"`,
     answer: text => fs.writeFileSync(path.join(folder, 'answer'), text),
-    calls: () => { try { return fs.readFileSync(path.join(folder, 'calls.jsonl'), 'utf8').trim().split('\n').map(x => JSON.parse(x)) } catch { return [] } }
+    calls: () => { try { return fs.readFileSync(path.join(folder, 'calls.jsonl'), 'utf8').trim().split('\n').map(x => JSON.parse(x)) } catch { return [] } },
+    /** How many of it work now. */
+    running: () => fs.readdirSync(folder).filter(n => n.startsWith('running ')).length
   }
 }
 
@@ -93,9 +104,7 @@ process.stdin.on('data', d => { input += d }).on('end', async () => {
  * notes what it was asked and answers in the words of `--json`. thread(id): the record of a thread, as the app keeps it.
  */
 export function codexIn (folder) {
-  fs.mkdirSync(folder, { recursive: true })
-  const f = path.join(folder, 'codex')
-  fs.writeFileSync(f, `#!${process.execPath}
+  const f = script(folder, 'codex', `
 import fs from 'node:fs'
 const dir = import.meta.dirname
 const args = process.argv.slice(2)
@@ -123,7 +132,7 @@ if (args[0] === 'queue') {
     say({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
   })
 }
-`, { mode: 0o755 })
+`)
   const lines = file => { try { return fs.readFileSync(path.join(folder, file), 'utf8').trim().split('\n').map(x => JSON.parse(x)) } catch { return [] } }
   const home = path.join(folder, 'codex home')
   return {

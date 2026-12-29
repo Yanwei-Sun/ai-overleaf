@@ -5,10 +5,12 @@
   "description": "Ask your AI about selected words in Overleaf",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.22"
   },
   "scripts": {
     "start": "node online/keep.mjs",
+    "autostart": "node online/autostart.mjs",
+    "prepare": "node scripts/build.mjs",
     "build": "node scripts/build.mjs",
     "test": "node scripts/test.mjs"
   },
@@ -26,5 +28,8 @@
     "esbuild": "0.28.2",
     "lucide-static": "1.88.0",
     "puppeteer-core": "26.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

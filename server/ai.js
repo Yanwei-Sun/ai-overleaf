@@ -6,13 +6,12 @@
 // with "Ask AI" go to it. It edits the files itself, like any agent, and answers with bridge/say.mjs.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
 import { readJson, writeOwn, slash } from './fsutil.js'
 import { newId, absRange } from '../shared/review.js'
 import { modelName } from '../shared/model.js'
 import { exec, isCodex, reader } from './codex.js'
+import { WINDOWS, named, run, stop, takesLines, withFolders } from './program.js'
 
 const EDIT_RULES = `You are the "Ask AI" command inside a LaTeX editor. The user selected a passage of a paper and typed a request.
 Answer with the new text for exactly this passage and nothing else: no introduction, no explanation, no quotation marks, no code fence.
@@ -38,14 +37,16 @@ export const [GRACE, LOST, GONE = 864e5] = (process.env.LATEX_LIVE_AGENT || '900
 const lineOf = (text, i) => text.slice(0, i).split('\n').length
 export const short = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
+/** The words of a command. On Windows "\" stands between folders, and does not protect the next sign. */
 export function split (command) {
   const out = []
+  if (WINDOWS) { for (const m of command.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)) out.push(m[1] ?? m[2] ?? m[3]); return out }
   for (const m of command.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|((?:[^\s"'\\]|\\.)+)/g)) out.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2] ?? m[3].replace(/\\(.)/g, '$1'))
   return out
 }
 
 // `claude`, or a launcher of his for another account, such as `claude-work`, that passes everything on to it.
-export const usesClaude = app => /(^|\/)claude(-[\w.-]+)?$/.test(split(app.settings.aiCommand)[0] || '')
+export const usesClaude = app => /^claude(-[\w.-]+)?$/.test(named(split(app.settings.aiCommand)[0]))
 
 /** What answers when no session does, as he reads it: the model of the settings, or what stands in the command. Null: nothing. */
 export function another (app) {
@@ -53,7 +54,7 @@ export function another (app) {
   const [cmd] = split(aiCommand)
   if (!cmd) return null
   const word = re => re.exec(aiCommand)?.slice(1).find(Boolean) || ''
-  const plain = path.basename(cmd)
+  const plain = named(cmd)
   return modelName(aiModel || word(/\s(?:-m|--model)[ =]["']?([\w.:/[\]-]+)/), aiEffort || word(/\s--effort[ =](\w+)|effort=["'\\]*(\w+)/)) || (usesClaude(app) ? 'Claude' : plain[0].toUpperCase() + plain.slice(1))
 }
 
@@ -62,10 +63,16 @@ export function around () {
   const env = { ...process.env }
   delete env.LATEX_LIVE_DATA
   // If LaTeX Live was started from inside a session of Claude or Codex, the new program must not take itself for a part of it.
-  if (env.CLAUDECODE) for (const k of Object.keys(env)) if (/^CLAUDE|^ANTHROPIC_BASE_URL$/.test(k) && k !== 'CLAUDE_CONFIG_DIR') delete env[k]
+  if (env.CLAUDECODE) for (const k of Object.keys(env)) if (/^CLAUDE|^ANTHROPIC_BASE_URL$/.test(k) && !/^CLAUDE_(CONFIG_DIR|CODE_GIT_BASH_PATH)$/.test(k)) delete env[k]
   for (const k of Object.keys(env)) if (/^CODEX_(THREAD|SANDBOX|CI)/.test(k)) delete env[k]
-  env.PATH = [env.PATH, path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':')
-  return env
+  return withFolders(env)
+}
+
+/** Why a program has failed, in its own words; what it only warns of is left out. */
+export function trouble (s) {
+  const all = s.trim().split('\n')
+  const own = all.filter(l => !/^warning:/i.test(l))
+  return (own.length ? own : all).join('\n').trim().slice(-600)
 }
 
 // Starts the program in the folder root. on: { text(piece), tool(name, input), session(id), model(name) }. Resolves with the whole answer.
@@ -75,19 +82,23 @@ export function start (app, root, job, prompt, { rules, tools, edit = false, res
   if (!cmd) return Promise.reject(new Error('No AI command is set.'))
   const codex = isCodex(cmd) ? reader(on) : null
   const args = codex ? exec(fixed, { model: app.settings.aiModel, effort, edit }) : [...fixed]
+  const env = around()
+  const apart = claude && takesLines(cmd, env) // its rules as an argument; otherwise they stand before the question
   if (codex) on.model?.(another({ settings: { ...app.settings, aiEffort: effort } }))
   if (claude) {
-    args.push('-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', rules, '--tools', tools,
+    args.push('-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...(apart ? ['--append-system-prompt', rules] : []), '--tools', tools,
       // Nothing in the folder of the paper is a setting or an instruction (others may write there), and nothing outside of it is read.
       '--restricted', '--safe-mode', '--strict-mcp-config', '--permission-mode', edit ? 'acceptEdits' : 'dontAsk')
     if (!edit) args.push('--no-session-persistence')
     else if (resume) args.push('--resume', resume)
     if (app.settings.aiModel) args.push('--model', app.settings.aiModel)
     if (effort) args.push('--effort', effort)
-  } else prompt = `${rules}\n\n${prompt}`
+  }
+  if (!apart) prompt = `${rules}\n\n${prompt}`
   return new Promise((resolve, reject) => {
+    const missing = e => new Error(e.code === 'ENOENT' ? `The program "${cmd}" was not found. You can change the AI command in the settings.` : e.message)
     let p
-    try { p = spawn(cmd, args, { cwd: root, env: around(), stdio: ['pipe', 'pipe', 'pipe'], detached: true }) } catch (e) { reject(new Error(`"${cmd}" cannot be started.`)); return }
+    try { p = run(cmd, args, { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'], alone: true }) } catch (e) { reject(e.code === 'ENOENT' ? missing(e) : new Error(`"${cmd}" cannot be started.`)); return }
     job.proc = p
     let all = ''
     let final = null
@@ -120,13 +131,13 @@ export function start (app, root, job, prompt, { rules, tools, edit = false, res
     })
     p.stderr.setEncoding('utf8')
     p.stderr.on('data', d => { err = (err + d).slice(-4000) })
-    p.on('error', e => reject(new Error(e.code === 'ENOENT' ? `The program "${cmd}" was not found. You can change the AI command in the settings.` : e.message)))
+    p.on('error', e => reject(missing(e)))
     p.on('close', code => {
       if (rest) line(rest)
       if (codex) { final = codex.answer; failed = codex.failed ?? (final === null ? codex.trouble : null) }
       if (job.stopped) reject(Object.assign(new Error('Stopped.'), { code: 'STOPPED' }))
       else if (failed !== null) reject(new Error(String(failed).slice(0, 1000)))
-      else if (code && final === null) reject(new Error(err.trim().slice(-600) || `The AI command ended with an error (${code}).`))
+      else if (code && final === null) reject(new Error(trouble(err) || `The AI command ended with an error (${code}).`))
       else resolve(final ?? all)
     })
     p.stdin.on('error', () => {})
@@ -149,7 +160,7 @@ export class Assistant {
   }
 
   get claude () { return usesClaude(this.app) }
-  get author () { const n = path.basename(split(this.app.settings.aiCommand)[0] || 'AI'); return { name: this.claude ? 'Claude' : n[0].toUpperCase() + n.slice(1), kind: 'agent' } }
+  get author () { const n = named(split(this.app.settings.aiCommand)[0] || 'AI'); return { name: this.claude ? 'Claude' : n[0].toUpperCase() + n.slice(1), kind: 'agent' } }
 
   state () { return { messages: this._list(), jobs: [...this.jobs.values()].map(j => j.info), asks: this._asks(), agent: this._agent() } }
   _agent () { return { ...this.line.state(), other: split(this.app.settings.aiCommand)[0] ? this.author.name : null, instead: this._instead('chat') } }
@@ -296,8 +307,7 @@ export class Assistant {
     const j = this.jobs.get(id)
     if (!j) return
     j.stopped = true
-    const kill = sig => { try { process.kill(-j.proc.pid, sig) } catch { try { j.proc.kill(sig) } catch {} } }
-    if (j.proc) { kill('SIGTERM'); setTimeout(() => { if (j.proc.exitCode === null && j.proc.signalCode === null) kill('SIGKILL') }, 1500).unref() }
+    if (j.proc) { stop(j.proc); setTimeout(() => stop(j.proc, true), 1500).unref() }
   }
 
   stopAll () { for (const id of [...this.jobs.keys()]) this.stop(id) }

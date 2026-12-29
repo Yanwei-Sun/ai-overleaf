@@ -11,8 +11,8 @@ const from = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'exte
 /** The version that is given out now. A change in extension/ needs a new number, or nobody hears of it. */
 export const version = JSON.parse(fs.readFileSync(path.join(from, 'manifest.json'), 'utf8')).version
 
-/** All its files, for the zip file. */
-export function extension ({ address, key }) {
+/** All its files, for the zip file or for a folder. updates: newer ones come into the same folder (bg.js takes them). */
+export function extension ({ address, key, updates }) {
   const files = fs.readdirSync(from).filter(f => !f.startsWith('.') && f !== 'config.js').sort().map(name => ({ name, data: fs.readFileSync(path.join(from, name)) }))
-  return [...files, { name: 'config.js', data: Buffer.from(`globalThis.ASK = ${JSON.stringify({ server: address, key })}\n`) }]
+  return [...files, { name: 'config.js', data: Buffer.from(`globalThis.ASK = ${JSON.stringify({ server: address, key, updates })}\n`) }]
 }

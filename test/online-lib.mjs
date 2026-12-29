@@ -13,7 +13,9 @@ let made = null
 export function certificate () {
   if (made) return made
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'll-cert-'))
-  execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=papers.test', '-keyout', path.join(d, 'k'), '-out', path.join(d, 'c')], { stdio: 'ignore' })
+  // On Windows it comes with Git.
+  const openssl = process.platform !== 'win32' ? '/usr/bin/openssl' : ['C:/Program Files/Git/usr/bin/openssl.exe', 'C:/Program Files/Git/mingw64/bin/openssl.exe'].find(f => fs.existsSync(f)) || 'openssl'
+  execFileSync(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=papers.test', '-keyout', path.join(d, 'k'), '-out', path.join(d, 'c')], { stdio: 'ignore' })
   made = { key: fs.readFileSync(path.join(d, 'k')), cert: fs.readFileSync(path.join(d, 'c')) }
   fs.rmSync(d, { recursive: true })
   return made

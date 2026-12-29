@@ -1,5 +1,5 @@
-// The line between latex.yanweisun.com and the Mac: the real program of the address (in wrangler's own runtime, nothing goes
-// to Cloudflare), the real end on the Mac, and a small server in place of the outside door.
+// The line between the address and the computer with the server: the real program of the address (in wrangler's own runtime,
+// nothing goes to Cloudflare), the real end on this computer, and a small server in place of the outside door.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'

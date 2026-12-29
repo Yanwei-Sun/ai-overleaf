@@ -1,4 +1,4 @@
-// The line from the Mac to latex.yanweisun.com (worker.js). The Mac opens one connection outwards and keeps it; the requests
+// The line from the computer with the server to its address (worker.js). The computer opens one connection outwards and keeps it; the requests
 // from outside come in over it and go to the outside door of LaTeX Live, which decides who may do what.
 
 import http from 'node:http'

@@ -2,7 +2,9 @@
 // If it runs already, the folder is opened there. It stops with Ctrl+C or when its Terminal window is closed;
 // everything is saved before.
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -64,15 +66,23 @@ async function handOver () {
 // still ending. The system keeps the lock until the program is gone, however it ends.
 fs.mkdirSync(data, { recursive: true, mode: 0o700 })
 function lock () {
-  const { O_RDWR, O_CREAT, O_NONBLOCK } = fs.constants
-  const O_EXLOCK = 0x20 // macOS
-  try { fs.openSync(path.join(data, 'lock'), O_RDWR | O_CREAT | O_NONBLOCK | O_EXLOCK, 0o600) } catch (e) { return e.code !== 'EAGAIN' }
-  return true
+  if (!/^(?:win32|linux)$/.test(process.platform)) {
+    const { O_RDWR, O_CREAT, O_NONBLOCK } = fs.constants
+    const O_EXLOCK = 0x20 // macOS
+    try { fs.openSync(path.join(data, 'lock'), O_RDWR | O_CREAT | O_NONBLOCK | O_EXLOCK, 0o600) } catch (e) { return e.code !== 'EAGAIN' }
+    return true
+  }
+  // Windows and Linux do not have that. There it is a name on which only one program can listen: it is made from the folder.
+  const name = 'latex-live-' + crypto.createHash('sha256').update(fs.realpathSync.native(data)).digest('hex').slice(0, 32)
+  return new Promise(resolve => {
+    const s = net.createServer(c => c.destroy()).on('error', e => resolve(e.code !== 'EADDRINUSE'))
+    s.listen(process.platform === 'win32' ? '\\\\.\\pipe\\' + name : '\0' + name, () => { s.unref(); resolve(true) })
+  })
 }
 const patience = Date.now() + 20000
 while (true) {
   if (await handOver()) process.exit(0)
-  if (lock()) break
+  if (await lock()) break
   if (Date.now() > patience) fail(new Error('LaTeX Live is running already, but it does not answer. Close its Terminal window and start it again.'))
   await new Promise(resolve => setTimeout(resolve, 100))
 }
@@ -94,6 +104,8 @@ async function end (why) {
   process.exit(0)
 }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => end(s))
+// On Windows a program cannot send such a signal: keep.mjs says it over a line of its own, and when that one is gone, it is over too.
+if (process.send) { process.on('message', m => { if (m === 'end') end(m) }); process.on('disconnect', () => end('disconnect')) }
 // The Terminal window may be gone: writing to it must not stop us.
 process.stdout.on('error', () => {})
 process.stderr.on('error', () => {})

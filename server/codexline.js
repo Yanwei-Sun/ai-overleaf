@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { GONE, LOST, Line, around } from './ai.js'
 import { ais, program } from './ais.js'
 import { isCodex, queue, title } from './codex.js'
+import { WINDOWS } from './program.js'
 import { block, sweep } from '../bridge/block.mjs'
 
 const SAY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bridge', 'say.mjs')
@@ -78,9 +79,10 @@ export class CodexLine extends Line {
   _text (m) {
     const files = path.join(this.app.data, 'agent')
     sweep(files)
-    const quoted = s => `'${s.replace(/'/g, `'\\''`)}'`
-    const say = `${quoted(process.execPath)} ${quoted(SAY)} --data ${quoted(this.app.data)} ${m.id}`
-    return block(m, files) + (m.kind === 'gone' ? '' : `To answer: ${say} <<'END' (new words for the paper below a line "=== selected" or "=== change <file>", as the top of say.mjs shows). If it takes longer than half a minute, first: ${say} --working "what you do"\n`)
+    const quoted = s => `'${s.replace(/'/g, WINDOWS ? "''" : `'\\''`)}'`
+    const say = `${WINDOWS ? '& ' : ''}${quoted(process.execPath)} ${quoted(SAY)} --data ${quoted(this.app.data)} ${m.id}`
+    const how = '(new words for the paper below a line "=== selected" or "=== change <file>", as the top of say.mjs shows)'
+    return block(m, files) + (m.kind === 'gone' ? '' : `To answer: ${WINDOWS ? `write the answer into a file ${how}, then: ${say} --file <that file>` : `${say} <<'END' ${how}`}. If it takes longer than half a minute, first: ${say} --working "what you do"\n`)
   }
 }
 Line.kinds['c-'] = CodexLine

@@ -7,7 +7,8 @@ import { desk, same } from './lib/r3-desk.mjs'
 
 const texts = l => [...l.out.matchAll(/^\| (.*)$/gm)].map(m => m[1])
 
-test('the disk is full when he asks: his words come back to him, and the question does not arrive twice', async () => {
+// (On Windows the rights of a folder cannot stand for a full disk.)
+test('the disk is full when he asks: his words come back to him, and the question does not arrive twice', { skip: process.platform === 'win32' }, async () => {
   const f = await desk('r3 full')
   const l = await f.session()
   const { id } = await f.send('the first question')

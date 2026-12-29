@@ -958,7 +958,7 @@ function who () {
 // ---- a project that has no chat yet, or gets another one ---------------------------------------------------------------------------
 
 /** What he gives to the chat that shall answer here. The file says the rest. The name of the project is not in it: others can write that. */
-const invite = () => `Read ${/\s/.test(S.guide) ? JSON.stringify(S.guide) : S.guide || 'AGENTS.md of ai-overleaf'} and follow it: from now on you answer what I ask with "Ask AI" in this Overleaf project, https://www.overleaf.com/project/${S.project.id}`
+const invite = () => `Read ${/\s/.test(S.guide) ? `"${S.guide}"` : S.guide || 'AGENTS.md of ai-overleaf'} and follow it: from now on you answer what I ask with "Ask AI" in this Overleaf project, https://www.overleaf.com/project/${S.project.id}`
 const chats = () => JSON.stringify(ais().map(a => a.known && a.name + a.model))
 let before = '' // which chats were connected when he wanted another one
 let copied = false
@@ -1071,7 +1071,7 @@ function draw (down = false) {
     if (t && shown && fresh(t)) call('read', { thread: t.id }).catch(() => {})
   } else {
     const newer = !S.version || !S.newest || !older(S.version, S.newest) || (S.updates && !behind()) ? null : stay('newer', S.updates
-      ? h('div.state', 'Updates do not reach this button. Run install.sh on this computer again.')
+      ? h('div.state', location.hostname === '127.0.0.1' ? 'There is a newer version of this button. Press the round arrow on its card on chrome://extensions.' : 'Updates do not reach this button. Run install.sh on this computer again.')
       : packed ? h('div.state', 'Drag the file onto chrome://extensions, then load Overleaf again.')
       : h('div.state', h('span.grow', 'There is a newer version of this button.'), h('button.link', { type: 'button', onclick: () => run(renewed()) }, 'Download')))
     const n = threads().reduce((n, t) => n + cards(unkept(t)).length, 0)

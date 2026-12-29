@@ -20,7 +20,7 @@ Paste this into your AI agent:
 Set up "Ask AI in Overleaf" for me: read https://github.com/Yanwei-Sun/ai-overleaf/blob/main/SETUP.md and do every step. My paper in Overleaf: <its address>
 ```
 
-Your agent does the rest and tells you where to click. You need Chrome and a Mac; Windows and Linux are next.
+Your agent does the rest and tells you where to click. It works on Mac, Windows and Linux. You need Chrome.
 
 Your questions and your paper stay on your computer and go only to the AI you use.
 

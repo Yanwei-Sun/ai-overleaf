@@ -1,4 +1,4 @@
-// Runs the test files one after another: node scripts/test.mjs [part of a file name …]
+// Runs the test files one after another: node scripts/test.mjs [--no-browser] [part of a file name …]
 // Every file starts and closes its own servers and browsers, and works on copies in sandbox/.
 
 import fs from 'node:fs'
@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'test')
-const wanted = process.argv.slice(2)
-const files = fs.readdirSync(dir).filter(f => f.endsWith('.test.mjs') && (!wanted.length || wanted.some(w => f.includes(w)))).sort()
+const wanted = process.argv.slice(2).filter(a => !a.startsWith('--'))
+const quiet = process.argv.includes('--no-browser') // without those that need one, and what sets up the computer
+const files = fs.readdirSync(dir).filter(f => f.endsWith('.test.mjs') && (!wanted.length || wanted.some(w => f.includes(w))) && !(quiet && /page|look|fresh|autostart/.test(f))).sort()
 const rows = []
 for (const f of files) {
   const t = Date.now()
@@ -21,7 +22,7 @@ for (const f of files) {
   let more = 0
   for (const l of r.stdout.split('\n')) {
     const text = /^\s+error: \|-/.test(l)
-    if (/^\s*not ok|^\s+(error|message|location): |^# (?!Subtest|tests|suites|pass|fail|cancelled|skipped|todo|duration)/.test(l) || more > 0) console.log('       ' + l.trim().slice(0, 300))
+    if (/^\s*not ok|^\s+(error|message|location): |^# (?!Subtest|tests|suites|pass|fail|cancelled|skipped|todo|duration|warning: in the working copy)/.test(l) || more > 0) console.log('       ' + l.trim().slice(0, 300))
     more = text ? 8 : more - 1
   }
   if (r.stderr.trim()) console.log(r.stderr.trim().slice(0, 2000))

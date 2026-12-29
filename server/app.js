@@ -45,7 +45,8 @@ const DEFAULTS = {
 }
 
 function fullName () {
-  try { return execFileSync('/usr/bin/id', ['-F'], { encoding: 'utf8', timeout: 2000 }).trim().split(/\s+/)[0] } catch { return os.userInfo().username }
+  try { if (process.platform === 'darwin') return execFileSync('/usr/bin/id', ['-F'], { encoding: 'utf8', timeout: 2000 }).trim().split(/\s+/)[0] } catch {}
+  return os.userInfo().username
 }
 
 // Two programs with one paper take each other's words for changes of an agent, and what he is typing could come twice.

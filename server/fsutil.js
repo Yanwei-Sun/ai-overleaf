@@ -115,6 +115,12 @@ export function stamp (abs) {
 
 // ---- paths -----------------------------------------------------------------------------------------
 
+export const slash = p => p.split(path.sep).join('/')
+
+// On Windows a name like these is no file in the folder where it seems to be: a:b, con.tex, "main.tex.".
+const ODD = /[:*?"<>|]|[. ]$|^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]|conin\$|conout\$)(?:\.|$)/i
+const odd = rel => process.platform === 'win32' && rel.split(/[\\/]/).some(n => !/^\.{0,2}$/.test(n) && ODD.test(n))
+
 /**
  * The absolute path of a project file. Refuses everything outside the project, also through symbolic links.
  * The file itself may not exist yet; then its nearest existing folder is checked.
@@ -122,6 +128,7 @@ export function stamp (abs) {
 export function inside (root, rel) {
   if (typeof rel !== 'string' || rel.includes('\0')) throw new PathError('Not a valid path.')
   if (path.isAbsolute(rel)) throw new PathError('Only paths inside the project are allowed.')
+  if (odd(rel)) throw new PathError('Windows cannot have a file with this name.')
   const abs = path.resolve(root, rel)
   if (abs !== root && !abs.startsWith(root + path.sep)) throw new PathError('This path is outside the project.')
   let probe = abs
@@ -140,12 +147,10 @@ export function inside (root, rel) {
     }
     if (real !== root && !real.startsWith(root + path.sep)) throw new PathError('This path leads outside the project.')
     const place = probe === abs ? real : path.join(real, path.relative(probe, abs))
-    if (/(^|\/)\.git(\/|$)/i.test(path.relative(root, place))) throw new PathError('This belongs to git.')
+    if (/(^|\/)\.git(\/|$)/i.test(slash(path.relative(root, place)))) throw new PathError('This belongs to git.')
     return place
   }
 }
-
-export const slash = p => p.split(path.sep).join('/')
 
 const BAD_NAME = /[\0-\x1F\x7F/\\:*?"<>|]/
 /** A name for a new file or folder: something that also works on Overleaf and in git. */
@@ -230,6 +235,16 @@ export function replaceFile (target, data, stage, before) {
   }
 }
 
+/** Gives a file its place, also if one is there. On Windows another program, such as a virus scanner, can hold it for a moment. */
+export function rename (a, b) {
+  for (let n = 1; ; n++) {
+    try { fs.renameSync(a, b); return } catch (e) {
+      if (process.platform !== 'win32' || !/^E(?:PERM|ACCES|BUSY)$/.test(e.code) || n > 20) throw e
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * n)
+    }
+  }
+}
+
 /** Moves a file, a link or a folder, also to another disk. */
 export function move (a, b) {
   try { fs.renameSync(a, b); return } catch (e) { if (e.code !== 'EXDEV') throw e }
@@ -243,7 +258,7 @@ export function writeOwn (file, data, mode = 0o600) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
   fs.writeFileSync(tmp, data, { mode })
-  fs.renameSync(tmp, file)
+  rename(tmp, file)
 }
 
 export function readJson (file, fallback) {

@@ -117,7 +117,7 @@ export class Server {
         writeOwn(path.join(this.app.data, 'running.json'), JSON.stringify({ port: this.port, pid: process.pid, version: VERSION, started: Date.now() }))
         this.ping = setInterval(() => { for (const c of this.conns) c.beat() }, 15000)
         return this.port
-      } catch (e) { last = e; if (e.code !== 'EADDRINUSE') throw e }
+      } catch (e) { last = e; if (!/^E(?:ADDRINUSE|ACCES)$/.test(e.code)) throw e } // EACCES: Windows keeps it for something else
     }
     throw last
   }

@@ -27,8 +27,10 @@ export const LONG = 'It is worth noting that the second one is better in many ca
 export const words = s => plain(s).replace(LINE + '\n', '')
 export const until = async (f, what, ms = 20000) => { const t0 = Date.now(); for (;;) { let r; try { r = await f() } catch {} if (r) return r; if (Date.now() - t0 > ms) throw new Error('waited for: ' + what); await pause(40) } }
 
+const CMD = process.platform === 'darwin' ? 'Meta' : 'Control'
+
 /** What he does and what he sees in one window with the paper. */
-function hands (p, name) {
+export function hands (p, name) {
   const h = {
     p,
     frame: () => p.frames().find(f => f.url().endsWith('/ask')),
@@ -64,13 +66,42 @@ function hands (p, name) {
     sees: (text, ms) => until(async () => (await h.seen()).includes(text), `"${text}" in the box`, ms).catch(async e => { throw new Error(`${e.message}\nThere is:\n${await h.seen()}`) }),
     /** He types it into the box: so it goes to the session. (The quick buttons ask a new AI.) */
     asks: async text => { await p.keyboard.type(text); await p.keyboard.press('Enter') },
-    cmd: async k => { await p.keyboard.down('Meta'); await p.keyboard.press(k); await p.keyboard.up('Meta') },
+    cmd: async k => { await p.keyboard.down(CMD); await p.keyboard.press(k); await p.keyboard.up(CMD) },
     shot: name => p.screenshot({ path: picture('ask-' + name) }),
     /** The number that the box shows as long as this computer is not connected, or null. */
     number: () => h.box(() => /^\d{4}$/.exec(document.querySelector('.number')?.textContent || '')?.[0] ?? null)
   }
   return h
 }
+
+// ---- the extension itself: h has { b, p }, the browser and a page in it
+
+const mine = t => t.type() === 'service_worker' && t.url().endsWith('/bg.js')
+/** The half in the background. Chrome puts it to sleep when it has had nothing to do for half a minute; then it is woken up. */
+export const worker = async h => {
+  if (!h.b.targets().some(mine)) {
+    const c = await h.p.createCDPSession()
+    await c.send('ServiceWorker.enable')
+    await c.send('ServiceWorker.startWorker', { scopeURL: `chrome-extension://${[...(await h.b.extensions()).keys()][0]}/` }).catch(() => {}) // it is only just coming
+    await c.detach()
+  }
+  await h.b.waitForTarget(mine)
+  return h.b.targets().filter(mine).at(-1).worker() // the last one: the one before does not run any more
+}
+/**
+ * As on his computers, "Developer mode" is switched on: without it Chrome switches off an extension from a folder as soon as
+ * that is loaded anew.
+ */
+export async function developer (h) {
+  const p = await h.b.newPage()
+  await p.goto('chrome://extensions')
+  await p.evaluate(() => new Promise(resolve => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, resolve)))
+  await p.close()
+  await h.p.bringToFront()
+}
+/** The five minutes are over, and it looks. */
+export const look = async h => { await (await worker(h)).evaluate(() => chrome.alarms.create('look', { when: Date.now() })) }
+export const installed = async h => (await worker(h)).evaluate(() => chrome.runtime.getManifest().version)
 
 /**
  * LaTeX Live online, Overleaf's page, his Chrome with the extension, and a session that listens. key: false: the extension for
@@ -79,9 +110,10 @@ function hands (p, name) {
  * session that listens) and GPT. log: the one line that the program reports in this test. before: the extension that he got
  * earlier, of this version (its files are in this folder), with the program of today. stay: how long the second page is kept (ms).
  * mark: the name of the mark that his new words get. git: the program gets the paper from Overleaf over Git, as it does for his projects; h.commit() is what Overleaf does there after a
- * while: all that stands in the paper now is in it.
+ * while: all that stands in the paper now is in it. near: the program is on this computer and Overleaf in the internet, as Chrome
+ * sees it: it asks whether the page may reach the program. screen: his Chrome has a window on the screen.
  */
-export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, fresh = true, log = '', before, stay, git = false, mark = 'ai' } = {}) {
+export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, fresh = true, log = '', before, stay, git = false, mark = 'ai', near = false, screen = false } = {}) {
   const dir = path.join(TOOL, 'sandbox', 'test tmp & more', 'ask ' + name)
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
@@ -97,7 +129,7 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
     for (const a of [['init', '-q', '-b', 'master'], ['add', '-A'], ['-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'Update']]) execFileSync('git', a, { cwd: depot })
   }
   if (git) commit(files)
-  const s = await online(null, { data, env: { ...(git ? { LATEX_LIVE_OVERLEAF_GIT: path.dirname(depot) + '/' } : {}), LATEX_LIVE_AGENT: times, ...(gpt ? { CODEX_HOME: codex.home } : {}), ...env } })
+  const s = await online(null, { data, ...(near ? { host: '127.0.0.1' } : {}), env: { ...(git ? { LATEX_LIVE_OVERLEAF_GIT: path.dirname(depot) + '/' } : {}), LATEX_LIVE_AGENT: times, ...(gpt ? { CODEX_HOME: codex.home } : {}), ...env } })
   const o = await overleaf(files, { at })
   const browsers = []
   let l
@@ -116,7 +148,7 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
     }
     /** A computer of his: a browser of its own, with the extension of this folder. */
     const computer = async folder => {
-      const b = await chrome({ width, height, scale, extension: folder, args: ['--host-resolver-rules=MAP papers.test 127.0.0.1, MAP www.overleaf.com:443 127.0.0.1:' + o.port, '--ignore-certificate-errors', ...at.args || []] })
+      const b = await chrome({ width, height, scale, screen, extension: folder, args: [...near ? [`--ip-address-space-overrides=127.0.0.1:${o.port}=public`] : [], '--host-resolver-rules=MAP papers.test 127.0.0.1, MAP www.overleaf.com:443 127.0.0.1:' + o.port, '--ignore-certificate-errors', ...at.args || []] })
       browsers.push(b)
       return b
     }
@@ -129,7 +161,7 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
     }
     const ready = async h => {
       await until(() => h.button('corner'), 'the button in the corner', 45000) // without Overleaf's editor it waits 20 s itself
-      if (!cut) await until(() => h.box(() => document.querySelector('textarea')), 'the box')
+      if (!cut && !near) await until(() => h.box(() => document.querySelector('textarea')), 'the box')
       return h
     }
     const b = await computer(pack('Ask', key ? [] : ['--no-key'], manifest))

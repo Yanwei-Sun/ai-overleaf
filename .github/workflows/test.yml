@@ -1,0 +1,63 @@
+# On a new computer with macOS, Windows or Linux: does it install, start and work?
+name: Test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.system }}, Node ${{ matrix.node }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24, 26]
+        include:
+          - { system: windows-11-arm, node: 26 } # Windows as people have it, with its virus scanner and its Google Chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - name: Google Chrome for Testing
+        if: matrix.system != 'windows-11-arm'
+        shell: bash
+        run: echo "LL_CHROME=$(npx browsers install chrome@stable --path "$RUNNER_TEMP/chrome" --format '{{path}}' | tail -1)" >> "$GITHUB_ENV"
+      - name: The Google Chrome of this computer # the one for testing is not made for its processor
+        if: matrix.system == 'windows-11-arm'
+        shell: bash
+        run: echo 'LL_CHROME=C:\Program Files\Google\Chrome\Application\chrome.exe' >> "$GITHUB_ENV"
+      - name: Let Chrome have its sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: What somebody new does
+        run: node --test --test-force-exit --test-reporter=spec test/fresh.test.mjs
+      - name: What Chrome asks
+        if: always()
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node --test --test-force-exit --test-reporter=spec test/page-allow.test.mjs
+      - name: Give the user services of their own, as a login does
+        if: always() && runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: It starts by itself at login
+        if: always()
+        run: node --test --test-force-exit --test-reporter=spec test/autostart.test.mjs
+      - name: All tests without a browser
+        if: always()
+        run: node scripts/test.mjs --no-browser
+      - name: What the browser has shown
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures ${{ matrix.system }} ${{ matrix.node }}
+          path: sandbox/test tmp & more/pictures
+          if-no-files-found: ignore
+          retention-days: 3

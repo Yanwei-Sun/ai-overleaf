@@ -14,9 +14,8 @@ test('at most two new ones work at the same time, in the order in which he asked
   for (let i = 0; i < 12; i++) await f.send(`question ${i} [slow]`)
   await wait(() => l.out.includes('| question 11'), 'printed')
   await l.kill()
-  const running = () => execFileSync('/bin/ps', ['-axo', 'ppid=,command='], { encoding: 'utf8' }).split('\n').filter(x => parseInt(x) === f.s.process.pid && x.includes('/my programs/claude')).length
   let most = 0
-  const t = setInterval(() => { most = Math.max(most, running()) }, 60)
+  const t = setInterval(() => { most = Math.max(most, f.command.running()) }, 20)
   execFileSync(process.execPath, [path.join(TOOL, 'bridge', 'projects.mjs'), '--free', P.id, f.s.data])
   await wait(async () => (await f.threads()).every(t => t.messages.length === 2), 'all are answered')
   clearInterval(t)

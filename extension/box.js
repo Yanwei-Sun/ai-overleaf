@@ -106,8 +106,10 @@
   const most = () => Math.max(Math.min(innerHeight - 16, 230), Math.round(innerHeight * 0.72))
 
   function layout () {
-    const h = ready ? Math.min(height, most()) : 48
+    const el = ready ? frame : note
     const w = Math.min(ready ? WIDTH : 340, innerWidth - 16)
+    el.style.width = w + 'px'
+    const h = ready ? Math.min(height, most()) : note.offsetHeight || 48
     const inside = (v, size, all) => Math.max(8, Math.min(v, all - size - 8))
     let x, y
     if (placed) ({ x, y } = placed)
@@ -121,7 +123,7 @@
       x = (c.width ? c.right : innerWidth - 24) - w
       y = (c.width ? c.bottom : innerHeight - 24) - h
     }
-    Object.assign((ready ? frame : note).style, { left: inside(x, w, innerWidth) + 'px', top: inside(y, h, innerHeight) + 'px', width: w + 'px', ...(ready ? { height: h + 'px' } : {}) })
+    Object.assign(el.style, { left: inside(x, w, innerWidth) + 'px', top: inside(y, h, innerHeight) + 'px', ...(ready ? { height: h + 'px' } : {}) })
   }
 
   // Either our page, or a word about why it is not there. What he types never goes into the paper meanwhile.
@@ -129,13 +131,18 @@
     note.hidden = ready || !shown
     frame.classList.toggle('away', !ready || !shown)
     if (!shown) return
-    if (!ready) note.textContent = Date.now() - since > 5000 ? 'The AI cannot be reached at the moment.' : 'Connecting'
+    if (!ready) note.textContent = asked() ? 'Please click "Allow" at the top left.' : may?.state === 'denied' ? 'Chrome does not let Overleaf reach your AI. Click the sign left of the address and switch on "Apps on device".' : Date.now() - since > 5000 ? 'The AI cannot be reached at the moment.' : 'Connecting'
     layout()
     if (ready) frame.focus(); else note.focus()
   }
-  const load = () => { frame.src = server + '/ask' }
+  // A server on the same computer: Chrome asks once whether Overleaf may reach it, and our page waits for the answer.
+  let may = null
+  if (/^https?:\/\/(127\.0\.0\.1|localhost):/.test(server)) navigator.permissions?.query({ name: 'loopback-network' }).then(p => { may = p }, () => {})
+  let left = 0 // since when our page is on its way; 0: it has come, or an error in its place
+  const asked = () => may?.state === 'prompt' && left && Date.now() - left > 3000
+  const load = () => { if (asked()) return; left = Date.now(); frame.src = server + '/ask' }
   // Our page loads itself again when there is a newer one. If something else comes then, it is not there any more.
-  frame.addEventListener('load', () => { const t = Date.now(); setTimeout(() => { if (readyAt < t - 8000) { ready = false; if (shown) { since = t; up() } } }, 1500) })
+  frame.addEventListener('load', () => { const t = Date.now(); left = 0; setTimeout(() => { if (readyAt < t - 8000) { if (ready) since = t; ready = false; up() } }, 1500) })
 
   /** The box opens, and the next letter that he types is for it, not for the paper. */
   function show (what) {

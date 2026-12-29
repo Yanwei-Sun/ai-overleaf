@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Puts the button "Ask AI in Overleaf" on this Mac, or brings it up to date:
+# For somebody with a server of his own on the internet (AGENTS.md, "Run the server"): puts the button on this Mac and keeps it
+# up to date. For a server on this computer alone, SETUP.md is the way.
 #
-#   ./install.sh http://127.0.0.1:47190     the server on this Mac: README.md
-#   ./install.sh https://<address>          a server of your own on the internet: AGENTS.md
-#   ./install.sh                            once more, with the address that it has
+#   ./install.sh https://<address>
+#   ./install.sh                       once more, with the address that it has
 #
 # - a copy of this project in ~/Library/Application Support/Ask AI in Overleaf/ai-overleaf; Chrome loads its folder "extension"
 # - a job of macOS that runs "git pull --ff-only" there every 15 minutes, with the sign-in that gh or git has on this Mac;
@@ -20,7 +20,7 @@ fail () { print -ru2 -- "$1"; exit 1 }
 
 server=${1:-}
 server=${server%/}
-[[ -n $server || -d $copy/.git ]] || fail 'Which server shall the button ask? ./install.sh http://127.0.0.1:47190 takes the one on this Mac.'
+[[ -n $server || -d $copy/.git ]] || fail 'Which server shall the button ask? ./install.sh https://<address>. For a server on this computer alone, see SETUP.md.'
 [[ -z $server || $server =~ '^(http://127\.0\.0\.1:[0-9]+|https://[A-Za-z0-9.-]+)$' ]] || fail "This is no address of a server: $server"
 
 git=$(command -v git) && git --version > /dev/null 2>&1 || fail 'Git is missing. Run "xcode-select --install", then this again.'

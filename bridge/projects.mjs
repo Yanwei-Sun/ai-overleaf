@@ -37,7 +37,7 @@ try {
   } else if (connect !== undefined) {
     if (!codex) throw new Error('Which thread of the Codex app? --codex <its number>. (A session that can wait for his questions takes a project itself: listen.mjs --overleaf.)')
     const model = says ?? ofThread(codex.trim().toLowerCase())
-    if (model === null) throw new Error(`Codex has no thread with the number ${word(codex)} on this Mac.`)
+    if (model === null) throw new Error(`Codex has no thread with the number ${word(codex)} on this computer.`)
     const { projects: [p] } = await call(data, 'agent.connect', { projects: [connect], codex, model, take, home: process.env.CODEX_HOME || '', ...(ai ? { ai } : {}) }, 10000)
     if (p.with) throw new Error(`"${word(p.name) || p.id}" belongs to another session, "${word(p.with)}". With --take this thread gets it.`)
     console.log(`What he asks ${word(model) || 'Codex'} in "${word(p.name) || p.id}" goes into this Codex thread${p.fresh ? ' from now on' : ' already'}.`)

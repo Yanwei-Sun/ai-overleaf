@@ -5,11 +5,13 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { rename } from '../server/fsutil.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const out = path.join(root, 'dist.new')
 const from = (...p) => path.join(root, ...p)
-fs.rmSync(out, { recursive: true, force: true })
+const gone = f => fs.rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+gone(out)
 fs.mkdirSync(out, { recursive: true })
 
 const dev = process.argv.includes('--dev')
@@ -38,9 +40,9 @@ const result = await build({
     setup (b) { b.onLoad({ filter: /pdfjs-dist.*\.svg$/ }, a => ({ contents: fs.readFileSync(a.path), loader: 'file' })) }
   }]
 })
-fs.renameSync(path.join(out, 'overleafstyle.css'), path.join(out, 'overleaf.css'))
+rename(path.join(out, 'overleafstyle.css'), path.join(out, 'overleaf.css'))
 if (editor) {
-  fs.renameSync(path.join(out, 'style.css'), path.join(out, 'app.css'))
+  rename(path.join(out, 'style.css'), path.join(out, 'app.css'))
   const pdf = from('node_modules', 'pdfjs-dist')
   fs.copyFileSync(path.join(pdf, 'legacy', 'build', 'pdf.worker.min.mjs'), path.join(out, 'pdf.worker.mjs')) // the same version as in client/pdflib.js
   for (const d of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) if (fs.existsSync(path.join(pdf, d))) fs.cpSync(path.join(pdf, d), path.join(out, 'pdfjs', d), { recursive: true })
@@ -55,7 +57,7 @@ for (const [html, ...files] of [...(editor ? [['index.html', 'app.js', 'app.css'
   fs.writeFileSync(path.join(out, html), fs.readFileSync(from('client', html), 'utf8').replace('<title>', `<meta name="build" content="${made.digest('hex').slice(0, 12)}">\n<title>`))
 }
 
-fs.rmSync(from('dist'), { recursive: true, force: true })
-fs.renameSync(out, from('dist'))
+gone(from('dist'))
+rename(out, from('dist'))
 const bytes = Object.entries(result.metafile.outputs).map(([f, o]) => [path.basename(f), o.bytes]).filter(([f]) => /\.(js|css)$/.test(f)).sort((a, b) => b[1] - a[1]).slice(0, 6)
 console.log('built', bytes.map(([f, n]) => `${f} ${Math.round(n / 1024)} KB`).join(', '))

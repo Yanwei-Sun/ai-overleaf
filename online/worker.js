@@ -1,6 +1,6 @@
-// latex.yanweisun.com: hands every request to LaTeX Live on the Mac mini, over a line that the Mac opens itself and keeps
-// open (line.mjs). So the Mac needs no open port, and no tunnel of somebody else.
-// Who may do what is decided on the Mac, not here.
+// At the address: hands every request to the server, over a line that the computer with the server opens itself and keeps
+// open (line.mjs). So that computer needs no open port, and no tunnel of somebody else.
+// Who may do what is decided there, not here.
 
 import { DurableObject } from 'cloudflare:workers'
 import { ANSWER, ASK, BYTES, CLOSE, DATA, END, GONE, HOP, PIECE, ROOM, TEXT, WINDOW, code, pack, unpack, words } from './frames.mjs'

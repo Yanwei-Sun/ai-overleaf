@@ -6,10 +6,9 @@
 // Here each of them is { id, settings }: the settings with its own command in the place of the usual one. So everything that
 // takes `app` for the command (another, usesClaude and start in ai.js) takes it for that one.
 
-import fs from 'node:fs'
-import path from 'node:path'
 import { another, around, split, usesClaude } from './ai.js'
 import { isCodex } from './codex.js'
+import { find } from './program.js'
 import { MAIN } from '../shared/model.js'
 
 export function ais (app) {
@@ -26,12 +25,8 @@ export function ais (app) {
 export const program = ai => split(ai?.settings.aiCommand || '')[0] || ''
 const is = ai => usesClaude(ai) ? 'claude' : isCodex(program(ai)) ? 'gpt' : ''
 
-/** Is its program on this Mac? */
-export function there (ai) {
-  const cmd = program(ai)
-  const can = f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile() } catch { return false } }
-  return !!cmd && (cmd.includes('/') ? can(cmd) : around().PATH.split(':').some(d => d && can(path.join(d, cmd))))
-}
+/** Is its program on this computer? */
+export const there = ai => !!find(program(ai), around())
 
 /** The AI that is meant: by its id, or by a word of its name ("astra"). */
 export function named (app, word) {

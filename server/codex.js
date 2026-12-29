@@ -3,10 +3,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { named, run as begin } from './program.js'
 
 /** `codex`, or a launcher of his for another account, such as `codex-second`. */
-export const isCodex = cmd => /(^|\/)codex(-[\w.-]+)?$/.test(cmd || '')
+export const isCodex = cmd => /^codex(-[\w.-]+)?$/.test(named(cmd))
 
 // His own instructions for Codex (~/.codex/AGENTS.md) always come along. They are for his threads: how an email of his sounds,
 // or that an answer says what was checked.
@@ -112,7 +112,7 @@ function run ({ cmd, args, env, patience }) {
     let said = ''
     const resolve = wrong => done({ wrong, said })
     let p
-    try { p = spawn(cmd, args, { ...(env && { env }), stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { resolve(e.message); return }
+    try { p = begin(cmd, args, { ...(env && { env }), stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { resolve(e.message); return }
     const timer = setTimeout(() => { p.kill('SIGKILL'); resolve('It takes too long.') }, patience)
     for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', d => { said = (said + d).slice(-2000) })
     p.on('error', e => { clearTimeout(timer); resolve(e.message) })

@@ -18,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
-import { readJson, writeOwn, inside, sha1 } from './fsutil.js'
+import { readJson, writeOwn, inside, rename, sha1, slash } from './fsutil.js'
 import { newId } from '../shared/review.js'
 import { after, follow, moved } from '../shared/place.js'
 import { AI, apply, bare, begins, colour, defined, definition, enter, named as commands, plain, uncommented, unmark, where } from '../shared/tint.js'
@@ -28,6 +28,7 @@ import { extension, version as newest } from './extension.js'
 import { Line, clean, isOpen, join, another, short, start } from './ai.js'
 import { ais, kindOf, named, there } from './ais.js'
 import { CodexLine } from './codexline.js'
+import { stop } from './program.js'
 
 const ID = /^[0-9a-f]{24}$/
 const AROUND = 120 // letters before and after the words
@@ -481,7 +482,7 @@ export class Overleaf {
     if (name.includes('/') || !p.files) return name
     const lines = new Set(text.split('\n').filter(l => l.trim().length > 20))
     const like = f => { const t = this._text(p, f); return t === null ? 0 : t === text ? Infinity : t.split('\n').filter(l => lines.has(l)).length }
-    const all = fs.readdirSync(this._folder(p), { recursive: true }).filter(f => path.basename(f) === name && !/^\.git(\/|$)/.test(f)).map(f => ({ f, n: like(f) })).sort((a, b) => b.n - a.n)
+    const all = fs.readdirSync(this._folder(p), { recursive: true }).map(slash).filter(f => path.basename(f) === name && !/^\.git(\/|$)/.test(f)).map(f => ({ f, n: like(f) })).sort((a, b) => b.n - a.n)
     return all[0]?.n && all[0].n !== all[1]?.n ? all[0].f : name
   }
 
@@ -493,7 +494,7 @@ export class Overleaf {
       // Not half of it beside the file, as writeOwn does it: Git can be clearing away there what it does not know.
       const tmp = path.join(this.dir, p.id + '.tmp')
       fs.writeFileSync(tmp, text, { mode: 0o600 })
-      fs.renameSync(tmp, f)
+      rename(tmp, f)
       p.kept = (p.kept || 0) + 1
     } catch (e) { console.error('overleaf', e.message) } // the question itself goes on
   }
@@ -505,9 +506,9 @@ export class Overleaf {
   pull (p, open) {
     const folder = this._folder(p)
     const run = args => new Promise((resolve, reject) => {
-      const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '/usr/bin/true', GIT_OPTIONAL_LOCKS: '0' }
+      const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never', GIT_OPTIONAL_LOCKS: '0' } // no window comes up that asks for a password
       // Its own folder is named each time: it can never be another one above it.
-      execFile('git', ['--git-dir=' + path.join(folder, '.git'), '--work-tree=' + folder, '-c', 'core.hooksPath=/dev/null', '-c', 'core.symlinks=false', '-c', 'core.quotePath=false', '-c', 'core.sparseCheckout=true', '-c', 'core.sparseCheckoutCone=false', '-c', 'core.ignoreCase=true', '-c', 'gc.auto=0', ...args], { cwd: folder, env, timeout: 180000, maxBuffer: 5e6 }, (e, out, err) => e ? reject(Object.assign(e, { why: String(err || '').trim() || `${e.message.slice(-120)} ${e.signal || ''}` })) : resolve(out))
+      execFile('git', ['--git-dir=' + path.join(folder, '.git'), '--work-tree=' + folder, '-c', 'core.askPass=', '-c', 'core.hooksPath=/dev/null', '-c', 'core.longPaths=true', '-c', 'core.symlinks=false', '-c', 'core.quotePath=false', '-c', 'core.sparseCheckout=true', '-c', 'core.sparseCheckoutCone=false', '-c', 'core.ignoreCase=true', '-c', 'gc.auto=0', ...args], { cwd: folder, env, timeout: 180000, maxBuffer: 5e6, windowsHide: true }, (e, out, err) => e ? reject(Object.assign(e, { why: String(err || '').trim() || `${e.message.slice(-120)} ${e.signal || ''}` })) : resolve(out))
     })
     const work = async () => {
       const began = Date.now()
@@ -522,7 +523,7 @@ export class Overleaf {
         p.laying = (async () => {
           await run(['reset', '-q', '--hard', 'FETCH_HEAD'])
           await run(['clean', '-fdq'])
-          for (const n of fs.readdirSync(folder, { recursive: true })) if (!/^\.git(\/|$)/.test(n) && foreign(n)) fs.rmSync(path.join(folder, n), { recursive: true, force: true })
+          for (const n of fs.readdirSync(folder, { recursive: true }).map(slash)) if (!/^\.git(\/|$)/.test(n) && foreign(n)) fs.rmSync(path.join(folder, n), { recursive: true, force: true })
         })()
         await p.laying
         p.files = Date.now()
@@ -693,7 +694,7 @@ export class Overleaf {
     const all = new Map()
     const folder = this._folder(p)
     for (const e of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
-      const n = path.relative(folder, path.join(e.parentPath, e.name))
+      const n = slash(path.relative(folder, path.join(e.parentPath, e.name)))
       if (!e.isFile() || !/\.(?:tex|ltx|sty|cls)$/i.test(n) || /^\.git(?:\/|$)/.test(n) || all.size >= 3000) continue
       const text = this._text(p, n)
       if (text !== null && text.length < 3e6) all.set(n, text)
@@ -987,9 +988,20 @@ export class Overleaf {
   // The name of a file as Overleaf has it: "./main.tex", "Main.tex" on this disk, or its place in our copy all mean main.tex.
   _name (p, file) {
     const folder = this._folder(p)
-    const name = path.posix.normalize(file.startsWith(folder + '/') ? file.slice(folder.length + 1) : file.replace(/^\/+/, ''))
+    file = slash(file)
+    const name = path.posix.normalize(file.startsWith(slash(folder) + '/') ? file.slice(folder.length + 1) : file.replace(/^\/+/, ''))
     if (name === '.' || name.split('/')[0] === '..') throw new Error(`There is no file ${short(file, 200)} in the paper.`)
-    try { return path.relative(fs.realpathSync.native(folder), fs.realpathSync.native(inside(folder, name))) } catch { return name }
+    try { return slash(path.relative(fs.realpathSync.native(folder), fs.realpathSync.native(inside(folder, name)))) } catch {
+      // Linux tells "Main.tex" from "main.tex": then the only file whose name is spelled like that.
+      let at = ''
+      for (const n of name.split('/')) {
+        let all = []
+        try { all = fs.readdirSync(path.join(folder, at)).filter(x => x.toLowerCase() === n.toLowerCase()) } catch {}
+        if (all.length !== 1) return name
+        at = path.posix.join(at, all[0])
+      }
+      return at
+    }
   }
 
   /** The session (who) has something for him that he did not ask for in Overleaf: a new conversation. direct: its new words go into the paper by themselves. */
@@ -1026,7 +1038,7 @@ export class Overleaf {
     return true
   }
 
-  _stop (id) { const j = this.jobs.get(id); if (!j) return; j.stopped = true; try { process.kill(-j.proc.pid, 'SIGTERM') } catch {} }
+  _stop (id) { const j = this.jobs.get(id); if (!j) return; j.stopped = true; stop(j.proc) }
   stop ({ id } = {}) { this._stop(id) }
 
   // Each of them is a program of its own, and with one word he can give back a paper in which twenty questions wait. They

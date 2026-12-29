@@ -1,5 +1,5 @@
 // The button from GitHub has no key in it. How a new computer gets it: it shows a number, he says it to his AI on the Mac.
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,6 +9,8 @@ import { TOOL, project, start } from './lib/harness.mjs'
 import { free, standIn } from './lib/bridge.mjs'
 
 const HERE = 'http://papers.test'
+const alive = setInterval(() => {}, 1000) // whoever waits for a number does not keep the program running
+after(() => clearInterval(alive))
 const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
 
 test('a number counts for 15 minutes, for one browser, and there are never two of the same', async () => {

@@ -2,6 +2,7 @@
 // Answers a message from LaTeX Live, or says that somebody works on it:
 //
 //   node bridge/say.mjs <id> "The answer"            or the answer on stdin (best with <<'END')
+//   node bridge/say.mjs <id> --file answer.txt       the answer stands in this file: for PowerShell, which has no <<'END'
 //   node bridge/say.mjs <id> --working "shortening the second paragraph"
 //
 // To a question from Overleaf the answer can carry new words for the paper; they go in by themselves:
@@ -28,11 +29,14 @@
 // "=== selected" means what stands there now. An answer that cannot be used is refused with the reason. --data: another data folder. --name, --model: another name, or model, than that of the one who listens.
 // If LaTeX Live is just being started again, it waits for up to a minute.
 
+import fs from 'node:fs'
 import path from 'node:path'
 import { DATA, WHO, call, sleep } from './lib.mjs'
 import { model } from './model.mjs'
 
 const fail = (text, code = 1) => { console.error(text); process.exit(code) }
+// PowerShell writes files in UTF-16, or with a mark before the text.
+const read = b => b[0] === 0xff && b[1] === 0xfe ? b.toString('utf16le', 2) : b.toString('utf8').replace(/^\ufeff/, '')
 const words = []
 const o = {}
 const args = process.argv.slice(2)
@@ -40,6 +44,7 @@ for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (a === '--') { words.push(...args.slice(i + 1)); break }
   if (a === '--working') { o.done = false; if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) o.doing = args[++i] } else if (a === '--data') o.data = args[++i]
+  else if (a === '--file') o.file = args[++i]
   else if (a === '--name') o.name = args[++i]
   else if (a === '--model') o.model = args[++i]
   else if (a === '--overleaf') o.overleaf = args[++i]
@@ -49,14 +54,14 @@ for (let i = 0; i < args.length; i++) {
 const id = o.overleaf || words.shift()
 if (!id || (!o.overleaf && !/^\w+$/.test(id))) fail('node bridge/say.mjs <id> [--working "what"] [answer, or the answer on stdin]', 2)
 let text = words.join(' ')
-if (text === '-' || (!text && o.done !== false)) {
+if (o.file !== undefined) { try { text = read(fs.readFileSync(o.file)) } catch (e) { fail(`The file with the answer cannot be read: ${e.message}`, 2) } } else if (text === '-' || (!text && o.done !== false)) {
   if (process.stdin.isTTY) fail('There is no answer.', 2)
   // A shell that leaves its own input open must not keep us for ever.
   const parts = []
   const timer = setTimeout(() => { if (!parts.length) fail('There is no answer: nothing came on stdin.', 2) }, 15000)
   for await (const d of process.stdin) parts.push(d)
   clearTimeout(timer)
-  text = Buffer.concat(parts).toString('utf8')
+  text = read(Buffer.concat(parts))
 }
 if (!text.trim() && o.done !== false) fail('There is no answer.', 2)
 

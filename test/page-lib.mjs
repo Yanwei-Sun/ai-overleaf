@@ -62,12 +62,13 @@ export async function start (folder, { env = {}, data = null, args = [] } = {}) 
   return s
 }
 
-/** extension: the folder of an extension of ours that this Chrome has. bars: with scroll bars, which Puppeteer hides. */
+/** extension: the folder of an extension of ours that this Chrome has. bars: with scroll bars, which Puppeteer hides. screen: a window on the screen. */
 // The window is really as big as the page in it: in a smaller one, frames near the edge get no clicks after a change of tabs.
-export async function chrome ({ width = 1440, height = 900, args = [], extension, scale = 1, bars = false } = {}) {
-  fs.mkdirSync('/tmp/ask-ai', { recursive: true })
-  const profile = fs.mkdtempSync('/tmp/ask-ai/ll-chrome-')
-  const b = await puppeteer.launch({ executablePath: CHROME, headless: true, ignoreDefaultArgs: bars ? ['--hide-scrollbars'] : false, userDataDir: profile, defaultViewport: { width, height, deviceScaleFactor: scale }, ...(extension ? { enableExtensions: [extension] } : {}), args: ['--no-first-run', `--window-size=${width + 40},${height + 200}`, ...(extension ? [] : ['--disable-extensions']), '--disable-background-networking', '--disable-sync', '--disable-component-update', '--mute-audio', '--force-color-profile=srgb', ...args] })
+const PROFILES = process.platform === 'win32' ? path.join(os.tmpdir(), 'll-chrome') : '/tmp/ask-ai'
+export async function chrome ({ width = 1440, height = 900, args = [], extension, scale = 1, bars = false, screen = false } = {}) {
+  fs.mkdirSync(PROFILES, { recursive: true })
+  const profile = fs.mkdtempSync(path.join(PROFILES, 'll-chrome-'))
+  const b = await puppeteer.launch({ executablePath: CHROME, headless: !screen, ignoreDefaultArgs: bars ? ['--hide-scrollbars'] : false, userDataDir: profile, defaultViewport: { width, height, deviceScaleFactor: scale }, ...(extension ? { enableExtensions: [extension] } : {}), args: ['--no-first-run', `--window-size=${width + 40},${height + 200}`, ...(extension ? [] : ['--disable-extensions']), '--disable-background-networking', '--disable-sync', '--disable-component-update', '--mute-audio', '--force-color-profile=srgb', ...args] })
   const close = b.close.bind(b)
   b.end = async () => { try { await close() } catch {} fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
   return b

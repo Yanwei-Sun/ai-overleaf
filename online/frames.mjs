@@ -1,4 +1,4 @@
-// What goes over the line between latex.yanweisun.com (worker.js) and the Mac (line.mjs). One message: a byte that says what
+// What goes over the line between the address (worker.js) and the computer with the server (line.mjs). One message: a byte that says what
 // it is, four with the number of the request, then the rest.
 
 export const ASK = 1 // to the Mac: a request begins, { method, path, headers, body, up }

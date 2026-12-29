@@ -7,7 +7,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { TOOL, wait as pause } from './page-lib.mjs'
 import { LINE } from '../shared/tint.js'
-import { FILES, LONG, MAIN, desk, until } from './lib/overleaf-desk.mjs'
+import { FILES, LONG, MAIN, desk, developer, installed, look, until, worker } from './lib/overleaf-desk.mjs'
 
 const SHORT = 'The second is better in many cases.'
 const allow = (h, code) => execFileSync(process.execPath, [path.join(TOOL, 'bridge', 'allow.mjs'), code, h.data], { encoding: 'utf8', stdio: 'pipe' })
@@ -19,22 +19,6 @@ function put (h, version, { dir = folder(h), manifest = {}, box = s => s } = {})
   change('box.js', s => { const x = "host.id = 'ask-claude'\n"; assert.ok(s.includes(x)); return box(s.replace(x, x + `  host.dataset.v = '${version}'\n`)) })
   change('manifest.json', s => JSON.stringify({ ...JSON.parse(s), version, ...manifest }))
 }
-const mine = t => t.type() === 'service_worker' && t.url().endsWith('/bg.js')
-const worker = async h => { await h.b.waitForTarget(mine); return h.b.targets().filter(mine).at(-1).worker() } // the last one: the one before does not run any more
-/**
- * As on his computers, "Developer mode" is switched on: without it Chrome switches off an extension from a folder as soon as
- * that is loaded anew.
- */
-async function developer (h) {
-  const p = await h.b.newPage()
-  await p.goto('chrome://extensions')
-  await p.evaluate(() => new Promise(resolve => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, resolve)))
-  await p.close()
-  await h.p.bringToFront()
-}
-/** The five minutes are over, and it looks. */
-const look = async h => { await (await worker(h)).evaluate(() => chrome.alarms.create('look', { when: Date.now() })) }
-const installed = async h => (await worker(h)).evaluate(() => chrome.runtime.getManifest().version)
 const version = w => w.p.evaluate(() => [...document.querySelectorAll('#ask-claude')].map(x => x.dataset.v || '').join())
 const has = (w, v) => until(async () => await version(w) === v && await w.button('corner'), 'version ' + v)
 const field = w => w.box(() => document.querySelector('textarea')?.value ?? null)

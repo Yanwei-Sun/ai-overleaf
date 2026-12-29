@@ -9,6 +9,7 @@ import { TOOL } from './page-lib.mjs'
 
 const WEB = 'https://github.com/Yanwei-Sun/ai-overleaf.git'
 const LABEL = 'local.ask-ai-in-overleaf'
+const MAC = { skip: process.platform !== 'darwin' && 'install.sh is for a Mac' }
 const own = f => [path.join(TOOL, 'github', f), path.join(TOOL, f)].find(f => fs.existsSync(f)) // in the work copy, or in the project itself
 
 /** gh: signed in with it. */
@@ -64,7 +65,7 @@ esac`)
 }
 const asked = (r, word) => r.said.filter(l => l.startsWith(word))
 
-test('the first time, again, a newer version, and away with it', () => {
+test('the first time, again, a newer version, and away with it', MAC, () => {
   const c = computer('all')
   const first = path.join(c.dir, 'cloned & here')
   c.git(c.dir, 'clone', '-q', c.hub, first)
@@ -115,7 +116,7 @@ test('the first time, again, a newer version, and away with it', () => {
   assert.equal(c.run(path.join(c.work, 'uninstall.sh')).code, 0, 'once more: nothing is there')
 })
 
-test('with gh, as for a private project: its sign-in, which stands only in the copy', () => {
+test('with gh, as for a private project: its sign-in, which stands only in the copy', MAC, () => {
   const c = computer('gh', { gh: true })
   // What would come from GitHub comes from the made-up one.
   const settings = `[url ${JSON.stringify('file://' + c.hub)}]\n\tinsteadOf = ${WEB}\n`
@@ -136,7 +137,7 @@ test('with gh, as for a private project: its sign-in, which stands only in the c
   assert.equal(c.version(), '5.1')
 })
 
-test('a project that this Mac may not read: a word about it, and nothing is left behind', () => {
+test('a project that this Mac may not read: a word about it, and nothing is left behind', MAC, () => {
   const c = computer('refused')
   fs.writeFileSync(path.join(c.home, '.gitconfig'), `[url "file:///nowhere/"]\n\tinsteadOf = https://github.com/\n`)
   const r = c.run(path.join(c.work, 'install.sh'), 'https://papers.test') // not a clone of anything: it takes the address that stands in it
@@ -146,7 +147,7 @@ test('a project that this Mac may not read: a word about it, and nothing is left
   assert.deepEqual(asked(r, 'launchctl'), [])
 })
 
-test('a server of your own: its address stays over later versions', () => {
+test('a server of your own: its address stays over later versions', MAC, () => {
   const c = computer('own')
   c.git(c.work, 'remote', 'add', 'origin', c.hub)
   const r = c.run(path.join(c.work, 'install.sh'), 'http://127.0.0.1:47190/')

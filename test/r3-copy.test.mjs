@@ -31,10 +31,10 @@ function program () {
     fetch: async id => { const p = o._project(id); delete p.noGit; const was = console.error; console.error = (...x) => log.push(x.map(String).join(' ')); try { await o.pull(p); return p.files ? 'fetched' : 'not fetched' } catch (e) { return 'fails: ' + e.code } finally { console.error = was } } }
 }
 const read = f => { try { return fs.readFileSync(f, 'utf8') } catch (e) { return e.code } }
-// A folder in which something is held, as this disk does it now and then (see folder() in test/lib/harness.mjs).
+// A folder in which something is held, as this disk does it now and then (see folder() in test/lib/harness.mjs). Not on Windows.
 const hold = d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(d + '/x', 'x'); fs.chmodSync(d, 0o500); return () => fs.chmodSync(d, 0o700) }
 
-test('the folder of Git is broken and cannot be removed at that moment: later it is fetched again', async () => {
+test('the folder of Git is broken and cannot be removed at that moment: later it is fetched again', { skip: process.platform === 'win32' }, async () => {
   const id = 'b'.repeat(24)
   paper(id, { 'main.tex': 'the first version\n' })
   const p = program()
