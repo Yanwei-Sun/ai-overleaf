@@ -1,5 +1,5 @@
 // The pictures of the README, with an invented paper. They are drawn into sandbox/test tmp & more/pictures/readme/; with
-// README=1 straight into github/pictures/, from where scripts/publish.mjs takes them. When the box looks different, or the button:
+// README=1 the two that the README shows (SHOWN) go straight into github/pictures/, from where scripts/publish.mjs takes them. When the box looks different, or the button:
 //
 //   README=1 node --test test/look-readme.test.mjs
 //
@@ -16,9 +16,10 @@ import { listener } from './lib/bridge.mjs'
 import { desk, until } from './lib/overleaf-desk.mjs'
 
 const FFMPEG = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find(f => fs.existsSync(f))
-const OUT = process.env.README ? path.join(TOOL, 'github', 'pictures') : picture('readme').slice(0, -4)
+const SHOWN = ['pdf.png', 'projects.png']
+const OUT = picture('readme').slice(0, -4)
 fs.mkdirSync(OUT, { recursive: true })
-const out = name => path.join(OUT, name)
+const out = name => process.env.README && SHOWN.includes(name) ? path.join(TOOL, 'github', 'pictures', name) : path.join(OUT, name)
 
 // ---- the paper ------------------------------------------------------------------------------------------------------------------------
 
@@ -28,6 +29,7 @@ const ABOUT = 'We fold two hundred planes and measure how far each of them flies
 const WORDS = 'It is worth noting that, in the vast majority of the flights that we have looked at, a paper clip at the nose made the flight longer.'
 const NEW = 'In most flights, a paper clip at the nose made the flight longer.'
 const HELPS = 'A heavy nose helps.'
+const REASON = ', because it moves the center of mass forward'
 const intro = (...parts) => `\\section{Introduction}\n${parts.join('\n\n')}\n`
 const paper = text => ({
   'figures/flights.tex': '\\begin{tabular}{lr}\nfolds & metres\n\\end{tabular}\n',
@@ -214,9 +216,9 @@ test('text.png: words in the source, and a change', async () => {
   }, { height: 624 })
 })
 
-test('pdf.png: words in the PDF, and a question', async () => {
-  const [WIDE, HIGH] = [480, 508]
-  await scene('pdf', intro(ABOUT, NEW + ' ' + HELPS), async h => {
+test('pdf.png: words in the PDF, and a change', async () => {
+  const [WIDE, HIGH] = [480, 578]
+  await scene('pdf', intro(ABOUT, NEW), async h => {
     const clip = { x: 1000 - WIDE, y: 40, width: WIDE, height: HIGH }
     // He drags the mouse over a sentence.
     const [a, z] = await h.p.evaluate(words => {
@@ -226,13 +228,13 @@ test('pdf.png: words in the PDF, and a question', async () => {
       r.setEnd(n, n.data.indexOf(words) + words.length)
       const all = [...r.getClientRects()].filter(r => r.width > 1)
       return [all[0], all.at(-1)].map(r => ({ left: r.left, right: r.right, y: (r.top + r.bottom) / 2 }))
-    }, HELPS)
+    }, NEW)
     await h.p.mouse.move(a.left + 0.5, a.y)
     await h.p.mouse.down()
     await h.p.mouse.move((a.left + z.right) / 2, z.y, { steps: 4 })
     await h.p.mouse.move(z.right - 0.5, z.y, { steps: 3 })
     await h.p.mouse.up()
-    assert.equal(await h.p.evaluate(() => String(getSelection()).trim()), HELPS)
+    assert.equal(await h.p.evaluate(() => String(getSelection()).trim()), NEW)
     const b = await until(() => h.button('beside'), 'the button')
     const at = { x: b.x + b.w - 17, y: b.y + b.h - 6 }
     await h.p.mouse.move(at.x, at.y, { steps: 3 })
@@ -246,17 +248,25 @@ test('pdf.png: words in the PDF, and a question', async () => {
     await h.p.evaluate(() => document.querySelector('#mouse').remove())
     await h.press('beside')
     await h.sees('Opus 5.6 max')
-    await h.asks('Why does a heavy nose help?')
+    await h.asks('Say why, in a few words.')
     const { id } = await h.asked(1)
-    await h.say([id, '--model', 'Opus 5.6 max'], 'A heavier nose moves the center of mass in front of the center of lift. When the nose rises, the air then pushes the tail up again. So the plane levels out and does not stall.')
-    await h.sees('does not stall.')
+    const NEWER = NEW.replace(/\.$/, REASON + '.')
+    await h.say([id, '--model', 'Opus 5.6 max'], `=== change ${OPEN}\n<<<<<<<\n${NEW}\n=======\n${NEWER}\n>>>>>>>\n`)
+    await h.sees('Keep')
+    await until(async () => (await h.raw()).includes('\\ai{'), 'the new words, with their colour')
+    console.log('in the source:', (await h.raw()).split('\n').at(-2))
+    // Overleaf compiles it again, and the new words stand in the PDF.
+    await h.compiles()
     await calm(h)
+    const at2 = await h.p.evaluate(() => { const r = [...document.querySelector('#pdf .page .ai').getClientRects()].at(-1); return { y: r.bottom, x: document.querySelector('#pdf .page').getBoundingClientRect().left } })
+    await pull(h, at2.x + 30, at2.y + 20)
     await h.p.mouse.move(3, 400)
     await pause(300)
     const two = await h.p.screenshot({ clip })
     const part = (n, png) => `<div><div style="width:26px;height:26px;margin-bottom:10px;border-radius:50%;background:#1b222c;color:#fff;font-weight:600;font-size:14px;line-height:26px;text-align:center">${n}</div>${shown(png, WIDE)}</div>`
     await draw(h.b, 'pdf.png', `<div style="display:flex;gap:20px;padding:16px">${part(1, one)}${part(2, two)}</div>`, { width: 2 * WIDE + 52 })
-  }, { height: 640, style: `body { --pdf: ${WIDE}px; }` })
+  // Room for the button between the words and the next heading.
+  }, { height: 690, style: `body { --pdf: ${WIDE}px; } #pdf p + h2 { margin-top: 50px; }` })
 })
 
 // Only the source, as a card on white, and beside it two signs that say who writes where.
