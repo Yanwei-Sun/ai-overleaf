@@ -1,10 +1,10 @@
 # Ask AI in Overleaf
 
-Your own AI inside Overleaf: Claude Code, Codex, or any other agent. It answers beside your text and writes in your paper with you.
+Your own AI inside Overleaf: **one specific chat (session)** of Claude Code, Codex, or any other agent, the one that already knows your paper. It answers beside your text and writes in your paper with you.
 
 - **Select words in the PDF or in the source, and press Ask AI.** Ask a question, or say what to change.
 - **Write in the same file at the same time.** You keep typing while the AI's words come in, in blue. Press **Keep** or **Undo**.
-- **One AI for each paper.** Every Overleaf project is connected to its own chat, one that knows that paper.
+- **One specific chat for each paper.** Connect each Overleaf project to its own Claude Code or Codex session.
 
 [Set it up](#set-it-up) with one line for your AI agent.
 
@@ -28,12 +28,12 @@ The AI writes through Overleaf's own editor, the way a co-author does. It change
 
 Its words are blue in the PDF and in the source, where they stand in `\ai{…}`. **Keep** makes them yours.
 
-## One AI for each paper
+## One specific chat for each paper
 
 <img src="pictures/projects.png" width="830" alt="Three Overleaf projects, each with a line to an AI of its own: one to a chat with Claude, one to a chat with GPT, and one to a new chat for each question.">
 
-- **Connect a chat** that already knows the paper: press the button, and paste the sentence it gives you into that chat.
-- **New chat:** a fresh AI answers each question.
+- **Connect a chat:** choose the session that already knows the paper. The button gives you a sentence; paste it into that chat, and from then on it answers in this project.
+- **New chat:** a fresh session answers each question.
 
 The top of the box shows who answers, for example "my paper · Opus 5.6 max". Switch there whenever you like.
 

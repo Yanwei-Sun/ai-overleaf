@@ -24,7 +24,7 @@ const out = name => path.join(OUT, name)
 
 const PROJECT = '0123456789abcdef01234533'
 const OPEN = 'sections/intro.tex'
-const ABOUT = 'We fold two hundred planes and measure how far each of them flies in a long corridor without wind.'
+const ABOUT = 'We fold two hundred planes and measure how far each of them flies in a corridor without wind.'
 const WORDS = 'It is worth noting that, in the vast majority of the flights that we have looked at, a paper clip at the nose made the flight longer.'
 const NEW = 'In most flights, a paper clip at the nose made the flight longer.'
 const HELPS = 'A heavy nose helps.'
@@ -35,7 +35,7 @@ const paper = text => ({
   'sections/planes.tex': `\\section{Planes}
 Every plane is folded from one sheet of paper, and all sheets have the same size. Half of the planes carry a paper clip at the nose, the other half carry none.
 
-We fold the wings in three ways. The first one is the plane that everybody knows from school.
+We fold the wings in three ways. The first one is the plane that everybody knows.
 `,
   'macros.tex': LINE + '\n',
   'main.tex': `\\documentclass{article}
