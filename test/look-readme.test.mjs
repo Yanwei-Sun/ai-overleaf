@@ -34,6 +34,8 @@ const paper = text => ({
   [OPEN]: text,
   'sections/planes.tex': `\\section{Planes}
 Every plane is folded from one sheet of paper, and all sheets have the same size. Half of the planes carry a paper clip at the nose, the other half carry none.
+
+We fold the wings in three ways. The first one is the plane that everybody knows from school.
 `,
   'macros.tex': LINE + '\n',
   'main.tex': `\\documentclass{article}
@@ -103,11 +105,12 @@ const DRESS = `${CM}
   #editor { grid-area: 3 / 2; }
   #editor .cm-content { padding: 9px 0; } #editor .cm-line { padding: 0 12px 0 8px; }
   #editor .cm-gutters { background: #fff; color: #a3abb6; } #editor .cm-lineNumbers .cm-gutterElement { padding: 0 6px 0 10px; }
+  #editor .cm-selectionBackground { background: #e6e9ee !important; }
   #editor .cm-cursor { border-left: 1.6px solid #1b222c; }
   ::highlight(tex) { color: #8a4b08; }
 
   #pdf { grid-area: 3 / 3; padding: 14px 14px 0; overflow: hidden; }
-  #pdf .page { width: auto; min-height: 1000px; padding: 40px 40px; font: 14.5px/1.42 CM, 'Times New Roman', serif; text-align: justify; hyphens: auto; box-shadow: 0 1px 3px #1b222c33; }
+  #pdf .page { width: auto; min-height: 1000px; padding: 40px 38px; font: 14.4px/1.44 CM, 'Times New Roman', serif; text-align: justify; hyphens: auto; box-shadow: 0 1px 3px #1b222c33; }
   #pdf h1 { margin: 0 0 26px; font: 21px/1.3 CM, serif; text-align: center; }
   #pdf h2 { margin: 24px 0 9px; font: 700 17px/1.3 CM, serif; text-align: left; } #pdf h2 span { display: inline-block; width: 1.6em; }
   #pdf p { margin: 0; text-indent: 1.5em; } #pdf h2 + p { text-indent: 0; }
@@ -208,11 +211,11 @@ test('text.png: words in the source, and a change', async () => {
     await pause(300)
     const png = await h.p.screenshot()
     await draw(h.b, 'text.png', `<div style="padding:16px">${shown(png, 1000)}</div>`, { width: 1032 })
-  }, { height: 640 })
+  }, { height: 624 })
 })
 
 test('pdf.png: words in the PDF, and a question', async () => {
-  const [WIDE, HIGH] = [480, 470]
+  const [WIDE, HIGH] = [480, 508]
   await scene('pdf', intro(ABOUT, NEW + ' ' + HELPS), async h => {
     const clip = { x: 1000 - WIDE, y: 40, width: WIDE, height: HIGH }
     // He drags the mouse over a sentence.
@@ -289,7 +292,7 @@ test('together.gif and together.png: both write in the same file at the same tim
         w.style.width = x - at.right - 8 + 'px'
       }
       const c = v.coordsAtPos(v.state.selection.main.head)
-      sign('his', 'You are typing here', { ...c, right: c.right })
+      sign('his', 'You are typing here', c)
       const i = v.state.doc.toString().indexOf(fresh)
       if (i < 0) return { y: c.top, there: false }
       const r = new Range()
@@ -313,12 +316,12 @@ test('together.gif and together.png: both write in the same file at the same tim
     await h.p.mouse.move(700, 4)
     await until(async () => (await h.button('corner')).text === 'Working', 'the corner')
     const { y } = await signs()
-    await frame(6)
+    await frame(5)
     let answer
     let came = null
     let still
     for (const [i, c] of [...HIS].entries()) {
-      if (i === 8) answer = h.say([id, '--model', 'Opus 5.6 max'], '=== selected\n' + FRESH + '\n')
+      if (i === 13) answer = h.say([id, '--model', 'Opus 5.6 max'], '=== selected\n' + FRESH + '\n')
       await h.p.keyboard.type(c)
       const now = await signs()
       assert.equal(now.y, y, 'his line stays where it is')
@@ -327,11 +330,13 @@ test('together.gif and together.png: both write in the same file at the same tim
       if (i === HIS.length - 9) still = png
     }
     await answer
-    assert.ok(came > 8 && came < HIS.length - 12, `the new words came while he was writing: with letter ${came}`)
+    assert.ok(came > 13 && came < HIS.length - 12, `the new words came while he was writing: with letter ${came}`)
     assert.equal(await h.raw(), intro(ABOUT, NEW + ' \\ai{' + FRESH + '}', HIS))
-    for (let i = 0; i < 24; i++) { await signs(); await frame() }
+    for (let i = 0; i < 22; i++) await frame()
     fs.writeFileSync(out('together.png'), still)
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', '12.5', '-i', path.join(film, '%04d.png'), '-filter_complex', 'scale=900:-1:flags=area,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', out('together.gif')])
+    if (!FFMPEG) { console.log('Without ffmpeg there is no together.gif.'); return }
+    // Ten letters a second. Half as big as the pictures: each point is made of four, so the letters stay sharp.
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', '10', '-i', path.join(film, '%04d.png'), '-filter_complex', 'scale=900:-1:flags=area,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', out('together.gif')])
   }, { width: 720, height: CARD.h + 32, scale: 2.5, style: TOGETHER })
 })
 
@@ -342,14 +347,15 @@ test('projects.png: each paper has its own AI', async () => {
   const [, star] = /const star = '(<svg[^]*?<\/svg>)'/.exec(box)
   const button = `<div class="ask"><template shadowrootmode="open"><style>${look} button { position: static; }</style><button type="button" class="beside" tabindex="-1">${star}Ask AI</button></template></div>`
   const rows = [
-    ['How paper planes fly', 'paper planes · Opus 5.6 max', true],
-    ['Bridges made of paper', 'bridges · GPT 6.3 Astra max', true],
-    ['A short history of kites', 'New chat · Opus 5.6 max', false]
+    ['How paper planes fly', 'paper planes · Opus 5.6 max', true, [130, 78, 52]],
+    ['Bridges made of paper', 'bridges · GPT 6.3 Astra max', true, [96, 70, 74]],
+    // As the box calls it; a pile, because each question gets a new one.
+    ['A short history of kites', 'New chat · Opus 5.6 max', false, [112, 74, 40]]
   ]
   const b = await chrome({ width: 1000, height: 800, scale: 2 })
   try {
     await draw(b, 'projects.png', `<style>
-      .all { display: grid; gap: 28px; padding: 16px; }
+      .all { position: relative; z-index: 0; display: grid; gap: 28px; padding: 16px 16px 30px; }
       .row { display: grid; grid-template-columns: 300px 1fr 360px; height: 122px; }
       .paper, .chat { border: 1px solid #cfd5db; border-radius: 11px; background: #fff; box-shadow: 0 1px 3px rgba(20,30,45,.14); }
       .paper { padding: 19px 34px 0; }
@@ -359,14 +365,16 @@ test('projects.png: each paper has its own AI', async () => {
       .line::before { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: #8cc5a2; }
       .ask { position: relative; zoom: 1.2; }
       .chat { position: relative; }
+      .pile::before, .pile::after { content: ''; position: absolute; z-index: -1; left: 9px; right: 9px; bottom: -7px; height: 40px; border: 1px solid #cfd5db; border-radius: 11px; background: #fff; }
+      .pile::after { z-index: -2; left: 19px; right: 19px; bottom: -13px; }
       .name { display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 16px; border-bottom: 1px solid #e4e7eb; font-size: 16px; white-space: nowrap; }
       .name b { width: 9px; height: 9px; border-radius: 50%; background: #098842; }
       .talk { padding: 12px 16px; }
-      .talk i:first-child { width: 130px; height: 17px; margin: 0 0 11px auto; border-radius: 9px; background: #e9f3ed; }
-    </style><div class="all">${rows.map(([paper, chat, on]) => `<div class="row">
+      .talk i:first-child { height: 17px; margin: 0 0 11px auto; border-radius: 9px; background: #e9f3ed; }
+    </style><div class="all">${rows.map(([paper, chat, on, [his, ...lines]]) => `<div class="row">
       <div class="paper"><h1>${paper}</h1><i></i><i></i><i></i><i style="width:62%"></i></div>
       <div class="line">${button}</div>
-      <div class="chat"><div class="name">${on ? '<b></b>' : ''}${chat}</div><div class="talk"><i></i><i style="width:78%"></i><i style="width:52%"></i></div></div>
+      <div class="chat${on ? '' : ' pile'}"><div class="name">${on ? '<b></b>' : ''}${chat}</div><div class="talk"><i style="width:${his}px"></i>${lines.map(w => `<i style="width:${w}%"></i>`).join('')}</div></div>
     </div>`).join('')}</div>`, { width: 1000 })
   } finally { await b.end() }
 })
