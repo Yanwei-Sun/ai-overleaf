@@ -16,7 +16,7 @@ import { listener } from './lib/bridge.mjs'
 import { desk, until } from './lib/overleaf-desk.mjs'
 
 const FFMPEG = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find(f => fs.existsSync(f))
-const SHOWN = ['pdf.png', 'projects.png']
+const SHOWN = ['ask.png', 'projects.png']
 const OUT = picture('readme').slice(0, -4)
 fs.mkdirSync(OUT, { recursive: true })
 const out = name => process.env.README && SHOWN.includes(name) ? path.join(TOOL, 'github', 'pictures', name) : path.join(OUT, name)
@@ -107,7 +107,7 @@ const DRESS = `${CM}
   #editor { grid-area: 3 / 2; }
   #editor .cm-content { padding: 9px 0; } #editor .cm-line { padding: 0 12px 0 8px; }
   #editor .cm-gutters { background: #fff; color: #a3abb6; } #editor .cm-lineNumbers .cm-gutterElement { padding: 0 6px 0 10px; }
-  #editor .cm-selectionBackground { background: #e6e9ee !important; }
+  #editor .cm-selectionBackground { background: #b9d3fb !important; }
   #editor .cm-cursor { border-left: 1.6px solid #1b222c; }
   ::highlight(tex) { color: #8a4b08; }
 
@@ -216,11 +216,33 @@ test('text.png: words in the source, and a change', async () => {
   }, { height: 624 })
 })
 
-test('pdf.png: words in the PDF, and a change', async () => {
-  const [WIDE, HIGH] = [480, 578]
-  await scene('pdf', intro(ABOUT, NEW), async h => {
-    const clip = { x: 1000 - WIDE, y: 40, width: WIDE, height: HIGH }
-    // He drags the mouse over a sentence.
+// Above, the two places where words can be selected; below, the whole window after the answer.
+test('ask.png: words selected in the source or in the PDF, and the change', async () => {
+  const [SOURCE, PDF, TOP] = [500, 480, 286]
+  const style = `body { --files: 0px; --pdf: ${PDF}px; } #tree, .bar.files { display: none; }
+    #pdf .page { padding: 22px 38px; } #pdf h1 { margin-bottom: 14px; } #pdf p + h2 { margin-top: 50px; } #editor .cm-content { padding-top: 14px; }`
+  await scene('ask', intro(ABOUT, NEW), async h => {
+    /** The pointer on the button beside the words, and this part of the window. */
+    const pointed = async clip => {
+      const b = await until(() => h.button('beside'), 'the button')
+      const at = { x: b.x + b.w - 17, y: b.y + b.h - 6 }
+      await h.p.mouse.move(at.x, at.y, { steps: 3 })
+      await h.p.evaluate(({ x, y }) => {
+        const m = Object.assign(document.createElement('div'), { id: 'mouse', innerHTML: '<svg width="22" height="28" viewBox="0 0 22 28" style="display:block;filter:drop-shadow(0 1px 1.5px #0006)"><path d="M2 2v18.2l4.3-4.1 2.9 6.8 3.3-1.4-2.9-6.6h6z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>' })
+        m.style.cssText = `position:fixed;z-index:2000;left:${x - 2}px;top:${y - 2}px;pointer-events:none`
+        document.documentElement.append(m)
+      }, at)
+      await pause(200)
+      const png = await h.p.screenshot({ clip })
+      await h.p.evaluate(() => document.querySelector('#mouse').remove())
+      return png
+    }
+
+    await h.drag(NEW)
+    const source = await pointed({ x: 0, y: 40, width: SOURCE, height: TOP })
+    await h.p.evaluate(() => { const v = window.view; v.dispatch({ selection: { anchor: 0 } }); v.contentDOM.blur() })
+
+    // He drags the mouse over the same sentence in the PDF.
     const [a, z] = await h.p.evaluate(words => {
       const n = [...document.querySelectorAll('#pdf .page p')].find(p => p.textContent.includes(words)).firstChild
       const r = new Range()
@@ -235,38 +257,36 @@ test('pdf.png: words in the PDF, and a change', async () => {
     await h.p.mouse.move(z.right - 0.5, z.y, { steps: 3 })
     await h.p.mouse.up()
     assert.equal(await h.p.evaluate(() => String(getSelection()).trim()), NEW)
-    const b = await until(() => h.button('beside'), 'the button')
-    const at = { x: b.x + b.w - 17, y: b.y + b.h - 6 }
-    await h.p.mouse.move(at.x, at.y, { steps: 3 })
-    await h.p.evaluate(({ x, y }) => {
-      const m = Object.assign(document.createElement('div'), { id: 'mouse', innerHTML: '<svg width="22" height="28" viewBox="0 0 22 28" style="display:block;filter:drop-shadow(0 1px 1.5px #0006)"><path d="M2 2v18.2l4.3-4.1 2.9 6.8 3.3-1.4-2.9-6.6h6z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>' })
-      m.style.cssText = `position:fixed;z-index:2000;left:${x - 2}px;top:${y - 2}px;pointer-events:none`
-      document.documentElement.append(m)
-    }, at)
-    await pause(200)
-    const one = await h.p.screenshot({ clip })
-    await h.p.evaluate(() => document.querySelector('#mouse').remove())
+    const pdf = await pointed({ x: SOURCE, y: 40, width: PDF, height: TOP })
+
     await h.press('beside')
     await h.sees('Opus 5.6 max')
     await h.asks('Say why, in a few words.')
     const { id } = await h.asked(1)
-    const NEWER = NEW.replace(/\.$/, REASON + '.')
-    await h.say([id, '--model', 'Opus 5.6 max'], `=== change ${OPEN}\n<<<<<<<\n${NEW}\n=======\n${NEWER}\n>>>>>>>\n`)
+    await h.say([id, '--model', 'Opus 5.6 max'], `=== change ${OPEN}\n<<<<<<<\n${NEW}\n=======\n${NEW.replace(/\.$/, REASON + '.')}\n>>>>>>>\n`)
     await h.sees('Keep')
-    await until(async () => (await h.raw()).includes('\\ai{'), 'the new words, with their colour')
-    console.log('in the source:', (await h.raw()).split('\n').at(-2))
+    await until(async () => (await h.raw()).includes(`\\ai{${REASON}}`), 'the new words, with their colour')
     // Overleaf compiles it again, and the new words stand in the PDF.
     await h.compiles()
-    await calm(h)
-    const at2 = await h.p.evaluate(() => { const r = [...document.querySelector('#pdf .page .ai').getClientRects()].at(-1); return { y: r.bottom, x: document.querySelector('#pdf .page').getBoundingClientRect().left } })
-    await pull(h, at2.x + 30, at2.y + 20)
-    await h.p.mouse.move(3, 400)
+    await calm(h, true)
+    // The box below the words in the source, so that the new words are to be seen on both sides.
+    const y = await h.p.evaluate(() => { const v = window.view; return v.coordsAtPos(v.state.doc.length - 1).bottom })
+    await pull(h, 40, y + 14)
+    await h.p.mouse.move(SOURCE + 3, 90)
     await pause(300)
-    const two = await h.p.screenshot({ clip })
-    const part = (n, png) => `<div><div style="width:26px;height:26px;margin-bottom:10px;border-radius:50%;background:#1b222c;color:#fff;font-weight:600;font-size:14px;line-height:26px;text-align:center">${n}</div>${shown(png, WIDE)}</div>`
-    await draw(h.b, 'pdf.png', `<div style="display:flex;gap:20px;padding:16px">${part(1, one)}${part(2, two)}</div>`, { width: 2 * WIDE + 52 })
-  // Room for the button between the words and the next heading.
-  }, { height: 690, style: `body { --pdf: ${WIDE}px; } #pdf p + h2 { margin-top: 50px; }` })
+    const end = await h.p.evaluate(() => document.querySelector('#ask-claude').shadowRoot.querySelector('iframe').getBoundingClientRect().bottom)
+    const all = await h.p.screenshot({ clip: { x: 0, y: 40, width: SOURCE + PDF, height: Math.round(end + 16 - 40) } })
+
+    const n = i => `<span class="n">${i}</span>`
+    await draw(h.b, 'ask.png', `<style>
+      body { font-size: 17px; font-weight: 600; }
+      .all { padding: 16px; } .two { display: grid; grid-template-columns: ${SOURCE}px ${PDF}px; gap: 0 20px; margin-bottom: 26px; }
+      .say { display: flex; align-items: center; gap: 10px; height: 26px; margin-bottom: 11px; }
+      .n { width: 26px; height: 26px; border-radius: 50%; background: #1b222c; color: #fff; font-size: 14px; line-height: 26px; text-align: center; }
+    </style><div class="all"><div class="two">
+      <div><div class="say">${n(1)}Select words in the LaTeX source</div>${shown(source, SOURCE)}</div><div><div class="say">or in the PDF, and press Ask AI</div>${shown(pdf, PDF)}</div></div>
+      <div class="say">${n(2)}Say what you want: the new words come into your paper, in blue</div>${shown(all, SOURCE + PDF + 20)}</div>`, { width: SOURCE + PDF + 52 })
+  }, { width: SOURCE + PDF, height: 620, style })
 })
 
 // Only the source, as a card on white, and beside it two signs that say who writes where.
