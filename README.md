@@ -1,12 +1,59 @@
 # Ask AI in Overleaf
 
-Select words in your Overleaf paper, press **Ask AI**, and say what you want. The answer to a question stands in the box. New words go straight into the paper, in blue, until you press **Keep** or **Undo**.
+A button in Overleaf that asks your own AI, Claude Code or Codex for instance, and lets it write in your paper.
 
-<img src="pictures/box.png" width="820" alt="Selected words in Overleaf, a request about them, and the new words in the paper">
+- **Ask in the source or in the PDF.** Select words, press **Ask AI**, and say what you want. A question is answered beside the text. A change goes straight into the paper, in blue, until you press **Keep** or **Undo**.
+- **You and the AI write in the same file at the same time.** You go on typing while its new words come in.
+- **Each paper has its own AI.** Connect one Overleaf project to one chat and the next project to another, so that the AI that answers knows the paper.
 
-In the source, new words stand in `\ai{…}`, or in a mark with a name of your own (`aiMark` in the settings). If the paper does not know such a command yet, a line before `\begin{document}` defines it. New words for another file go in there as well, and your file stays open.
+## Words in the source
 
-The button belongs to Chrome. It sends the question to a small server on a computer that is always on, and there your own AI answers: Claude Code, Codex, or any other that can run a command. Yanwei's computers share one server. Co-authors [run their own](#for-a-co-author).
+<img src="pictures/box.png" width="830" alt="A sentence is selected in the source. The request is: This is wordy. Can you say it in one short sentence? The new words stand in the paper, in blue.">
+
+Say it as you would say it to a co-author. The new words replace the old ones, and the box shows what has changed.
+
+## Words in the PDF
+
+Read the PDF, and ask where you stop. You can ask for a change there as well: the AI finds the place in the source and writes it there.
+
+## You and the AI in the same file
+
+Both of you can write in one file at the same time.
+
+- The AI's words go in through Overleaf's own editor, like those of a co-author who types. No file is ever uploaded over yours.
+- Only the words concerned change. Your cursor, your selection and what you are typing stay as they are, and your ⌘Z takes back only what you have written yourself.
+- If you or a co-author have changed the same passage meanwhile, nothing is overwritten. The box shows both versions, and you decide.
+- New words for another file go in there, and your file stays open.
+- The paper has to be open in Chrome. Otherwise the new words wait until you open it.
+
+In the source, new words stand in `\ai{…}`, or in a mark with a name of your own (`aiMark` in the settings). If the paper does not know such a command yet, a line before `\begin{document}` defines it.
+
+## Each paper has its own AI
+
+Every Overleaf project has a connection of its own. The chat that answers in one paper never gets the questions of another one, unless you connect it there too. A project that is new says "Not connected", and nobody answers there until you choose:
+
+- **Connect a chat:** a chat that already knows the paper answers. The box copies a sentence with the address of the project. Paste it into that chat, on the computer with the server.
+- **New chat:** a new AI answers each question.
+
+The top of the box shows who answers, for example "my paper · Opus 5.6 max", and you can change it there at any time. If your chat does not know the skill in that sentence, say instead:
+
+> Read AGENTS.md in the folder ai-overleaf, and answer my questions in the Overleaf project https://www.overleaf.com/project/…
+
+It then runs one of these:
+
+```sh
+# Claude Code (in its Monitor tool)
+while true; do node bridge/listen.mjs --name "my paper" --overleaf https://www.overleaf.com/project/… 2>&1; sleep 20; done
+
+# Codex
+node bridge/projects.mjs --connect https://www.overleaf.com/project/… --codex $CODEX_THREAD_ID
+```
+
+Short requests such as "explain" or "fix grammar" always go to a new AI, because it answers in seconds.
+
+## How it works
+
+The button belongs to Chrome. It sends the question to a small server on a computer that is always on, and there your own AI answers: Claude Code, Codex, or any other that can run a command. Yanwei's computers share one server. Friends and co-authors [run their own](#for-a-friend-or-co-author), with their own AI and for their own papers.
 
 ## Install the button
 
@@ -30,29 +77,6 @@ Or by hand:
 
 **If the box shows a number,** type it into a chat with your AI on the computer with the server. That connects this computer.
 
-## Connect an AI to a paper
-
-Each Overleaf project has its own connection. In a project without one the box says "Not connected", and nobody answers there until you choose:
-
-- **Connect a chat:** a chat that knows the paper answers. The box copies a sentence with the address of the project. Paste it into that chat, on the computer with the server.
-- **New chat:** a new AI answers each question.
-
-The top of the box shows which chat answers, for example "my paper · Opus 5.6 max", and you can change it there. If your chat does not know the skill in that sentence, say instead:
-
-> Read AGENTS.md in the folder ai-overleaf, and answer my questions in the Overleaf project https://www.overleaf.com/project/…
-
-It then runs one of these:
-
-```sh
-# Claude Code (in its Monitor tool)
-while true; do node bridge/listen.mjs --name "my paper" --overleaf https://www.overleaf.com/project/… 2>&1; sleep 20; done
-
-# Codex
-node bridge/projects.mjs --connect https://www.overleaf.com/project/… --codex $CODEX_THREAD_ID
-```
-
-Short requests such as "explain" or "fix grammar" always go to a new AI, because it answers in seconds.
-
 ## A link to one file
 
 Overleaf has no link to a single file of a project. With the button there is one: put `#file=` and the path of the file behind the address of the project, for instance `https://www.overleaf.com/project/<number of the project>#file=sections/model.tex`. Overleaf then opens with that file. Without the button, such a link opens the project as usual.
@@ -65,7 +89,7 @@ Whoever can write to this project can therefore change the button on all of thes
 
 To take the button away, run `~/Library/Application\ Support/Ask\ AI\ in\ Overleaf/ai-overleaf/uninstall.sh`, and press **Remove** on `chrome://extensions`.
 
-## For a co-author
+## For a friend or co-author
 
 You need a Mac with Node 22.13 or newer, `gh` signed in to GitHub, and Claude Code or Codex. Your questions go to your own AI, on your own Mac:
 
