@@ -35,6 +35,7 @@ const DEFAULTS = {
   aiEffort: '',
   aiQuick: 'medium', // the effort for the quick buttons in Overleaf: seconds instead of half a minute
   aiDirect: true, // the new words of an answer go into the paper in Overleaf by themselves; false: with a click
+  aiMark: 'ai', // the name of the mark around the new words of his AI in Overleaf: \ai{...}; each co-author can have an own one (\abai)
   aiGuide: '', // what a chat reads that shall answer in a project of Overleaf; without it the AGENTS.md of this program
   aiNew: false, // in a project of Overleaf without a session of his a new AI answers at once; false: he chooses there first
   // Which AIs he can choose between in Overleaf (ais.js). The first one is the command above.

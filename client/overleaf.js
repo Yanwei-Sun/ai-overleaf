@@ -11,16 +11,16 @@
 import { h, fill, icon, iconButton, ago, startTips, hideTip, menu, closeMenu } from './ui.js'
 import { answerText } from './answer.js'
 import { diffHunks } from '../shared/textdiff.js'
-import { LINE, apply, begins, defined, enter, marks, plain, unmark, where } from '../shared/tint.js'
+import { apply, begins, defined, definition, enter, marks, plain, unmark, where } from '../shared/tint.js'
 import { MAIN } from '../shared/model.js'
 import { brief } from '../shared/brief.js'
 
-const S = { key: null, project: null, name: '', v: -1, agent: null, threads: new Map(), wrong: null }
+const S = { key: null, project: null, name: '', v: -1, agent: null, threads: new Map(), wrong: null, marks: ['ai'] } // marks: the names of the marks in this paper
 const BUILD = document.querySelector('meta[name=build]')?.content || ''
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const box = h('div.box')
 let shown = false
-let view = { at: 'new' } // new: he writes; thread: a conversation (id); list: all of them
+let view = { at: 'new' } // new: he writes; thread: a conversation (id); list: all of them (check: those with changes to check; news: those with new answers)
 let context = null // the words that the next question is about
 let draft = '' // what he has written and not sent
 let wrong = '' // what did not work
@@ -61,8 +61,8 @@ addEventListener('message', e => {
     if (m.most) box.style.setProperty('--most', m.most + 'px')
     wrong = ''
     again()
-    const news = m.news && [...S.threads.values()].filter(fresh).sort((a, b) => last(b) - last(a))[0]
-    if (news) view = { at: 'thread', id: news.id }
+    const news = !m.news ? [] : unread().length ? unread() : threads().filter(fresh)
+    if (news.length) view = news.length > 1 ? { at: 'list', news: true } : { at: 'thread', id: news[0].id }
     else { context = m.context || null; view = { at: 'new' } }
     if (S.project && !S.key) connect()
     draw()
@@ -117,7 +117,7 @@ async function listen () {
       for (const id of r.removed) S.threads.delete(id)
       if (S.wrong) again()
       const nobody = S.agent?.none
-      Object.assign(S, { v: r.v, agent: r.agent, name: r.name, guide: r.guide, computer: r.computer, newest: r.newest, wrong: null })
+      Object.assign(S, { v: r.v, agent: r.agent, name: r.name, guide: r.guide, computer: r.computer, newest: r.newest, marks: r.marks || S.marks, wrong: null })
       if (choice && (r.v >= choice.v || (r.all && choice.v < Infinity))) choice = null
       n = 0
       ink(r.color)
@@ -137,10 +137,11 @@ async function listen () {
 // The words of the AI have one colour everywhere: in the PDF, in Overleaf's source and in this box.
 let inked = ''
 function ink (color) {
-  if (!Array.isArray(color) || String(color) === inked) return
-  inked = String(color)
-  document.documentElement.style.setProperty('--ai', `rgb(${inked})`)
-  tell({ type: 'color', color })
+  const now = `${color} ${S.marks}`
+  if (!Array.isArray(color) || now === inked) return
+  inked = now
+  document.documentElement.style.setProperty('--ai', `rgb(${color})`)
+  tell({ type: 'color', color, marks: S.marks })
 }
 
 function begin () {
@@ -203,11 +204,16 @@ const last = t => t.messages.reduce((n, m) => Math.max(n, m.t), 0)
 const fresh = t => t.messages.some(m => m.role === 'ai' && m.t > t.read)
 const open = m => m.role === 'user' && (m.running || (m.state && m.state !== 'done'))
 const threads = () => [...S.threads.values()].sort((a, b) => last(b) - last(a))
+/** The conversations with an answer that he has not opened yet. One whose new words are just going into the paper has not come yet. */
+const unread = () => threads().filter(t => fresh(t) && !changes(...t.messages).some(c => comes(c) && !c.twin))
+/** What stands in this list. */
+const listed = v => v.news ? unread() : v.check ? threads().filter(t => unkept(t).length) : threads()
 
 function changed () {
   arrived()
   if (view.at === 'thread' && !S.threads.has(real(view.id)) && !out.some(q => real(q.to) === real(view.id))) view = { at: 'new' }
   if (view.at === 'connect' && !S.agent?.none && chats() !== before) view = { at: 'new' } // the chat is there
+  if (view.at === 'list' && view.news && !unread().length) view = { at: 'new' } // he has seen all of them
   // For new words that he may take in a moment: the texts of then, and whether they have a colour there.
   for (const t of threads().slice(0, 3)) for (const m of t.messages) for (const c of m.changes || []) if (!c.used) { if (c.base) base(c.base).catch(() => {}); if (!paints.has(c.file.path)) paintOf(c.file).catch(() => {}) }
   if (old) renew()
@@ -228,8 +234,7 @@ let said = null
 function corner () {
   const all = [...S.threads.values()]
   const news = all.filter(fresh)
-  // An answer whose new words are just going into the paper has not come yet.
-  const n = news.filter(t => !changes(...t.messages).some(c => comes(c) && !c.twin)).length
+  const n = unread().length
   const revised = n === 1 && news.length === 1 ? changes(news[0].messages.findLast(m => m.role === 'ai')) : []
   const text = n ? (n > 1 ? `${n} new answers` : revised.length && revised.every(c => c.used || (c.twin && moving(c))) ? 'Revised' : 'New answer') : news.length ? 'Working' : stuck() && out.some(q => !q.back) ? 'Not sent yet' : all.some(t => t.messages.some(m => m.running || m.late || (open(m) && askedOf(m)?.on))) ? 'Working' : all.some(t => t.messages.some(m => open(m) && askedOf(m)?.known)) ? 'Question waits' : 'Ask AI'
   if (said !== text + n) { said = text + n; tell({ type: 'corner', text, fresh: n > 0 }) }
@@ -460,7 +465,8 @@ function tellIt (c, method, o) {
 function checked (list) { for (const c of list) { mine.set(c.id, { ...mine.get(c.id), kept: Date.now() }); tellIt(c, 'keep', { changes: [c.id] }) } }
 
 /**
- * Whether the AI's words have a colour in a file, and which files need its definition first: _paint in server/overleaf.js.
+ * Whether the AI's words have a colour in a file (on: the names of their marks there), and which files need its definition
+ * first: _paint in server/overleaf.js.
  * While the server cannot be reached, what it has said last counts: a click on Replace or Undo works then as well.
  */
 const paints = new Map() // file -> { t: when the server was asked, paint: its answer }
@@ -569,7 +575,7 @@ async function into (list, { back, anyway, auto, again }) {
   }
   // The definition of the colour stands in another file: it comes first. If it cannot, the words go in without a colour.
   if (silent() && !back && paint.on && paint.line.length && paint.line.join() !== list[0].file.path && list.some(c => c.new.trim())) {
-    await define(paint.line).catch(() => {})
+    await define(paint.line, nameOf(paint.on)).catch(() => {})
     paint = await paintOf(list[0].file)
   }
   const s = await sheet(list[0].file, auto, () => far(list))
@@ -585,7 +591,7 @@ async function into (list, { back, anyway, auto, again }) {
     // A file that has just been opened: its text can come a moment later.
     if (s.opened && n < 20 && !all.some(a => a.x.done || sure(a))) { await sleep(150); t = await s.read(); continue }
     for (const a of all) {
-      if (a.x.done) out[a.i] = back ? {} : { ai: paint.on && tinted(a.c, was[a.i], t.text) }
+      if (a.x.done) out[a.i] = back ? {} : { ai: paint.on && tinted(a.c, was[a.i], t.text, paint.on) }
       else if (a.x.gone) out[a.i] = { error: MOVED }
       else if (!sure(a)) out[a.i] = { other: a.x.other }
     }
@@ -594,10 +600,11 @@ async function into (list, { back, anyway, auto, again }) {
     if (!go.length) continue
     let edits = enter(t.text, go, { back, on: paint.on })
     let line = []
-    if (!back && paint.on && paint.line.length && edits.some(e => marks(e.insert).length)) {
+    if (!back && paint.on && paint.line.length && edits.some(e => marks(e.insert, paint.on).length)) {
       const i = paint.line.join() === t.file.path ? begins(t.text) : -1
-      const is = i >= 0 && defined(t.text.slice(0, i)) // it can have come there a moment ago
-      if (i < 0 || is === 'other') edits = enter(t.text, go, { on: false }); else if (!is) line = [{ from: i, to: i, insert: LINE + '\n' }]
+      const name = nameOf(paint.on)
+      const is = i >= 0 && defined(t.text.slice(0, i), name) // it can have come there a moment ago
+      if (i < 0 || is === 'other') edits = enter(t.text, go, { on: false }); else if (!is) line = [{ from: i, to: i, insert: definition(name) + '\n' }]
     }
     const parts = [...line, ...edits.flatMap(e => diffHunks(t.text.slice(e.from, e.to), e.insert).map(d => ({ from: e.from + d.fromA, to: e.from + d.toA, insert: e.insert.slice(d.fromB, d.toB) })))].sort((a, b) => a.from - b.from)
     const text = apply(t.text, parts)
@@ -613,7 +620,7 @@ async function into (list, { back, anyway, auto, again }) {
       t = { ...t, v: r.v }
     }
     go.forEach(({ i, x }, k) => {
-      out[i] = back ? {} : { ai: paint.on && (marks(edits[k].insert).length > 0 || !!x.mark) }
+      out[i] = back ? {} : { ai: paint.on && (marks(edits[k].insert, paint.on).length > 0 || !!x.mark) }
       // In place of words that were not those of then: these are the ones that come back.
       if (x.other !== undefined && !back) Object.assign(out[i], { old: t.text.slice(x.raw.from, x.raw.to), at: x.raw.from, whole: t.text })
     })
@@ -623,16 +630,19 @@ async function into (list, { back, anyway, auto, again }) {
   return out
 }
 
-/** Puts the definition of the colour into these files. */
-async function define (files) {
+/** The mark that new words get: the first one of these. */
+const nameOf = on => on?.[0] || 'ai'
+
+/** Puts the definition of the mark into these files. */
+async function define (files, name) {
   for (const path of files) {
     const s = await sheet({ path }, true)
     for (let { t } = s, n = 0; ; t = await s.read()) {
       const i = begins(t.text)
-      const is = defined(t.text.slice(0, i))
+      const is = defined(t.text.slice(0, i), name)
       if (i < 0 || n++ > 60 || is === 'other') throw new Error('It has no place there.')
       if (is) break // it has come there since
-      const r = await s.change({ v: t.v, changes: [{ from: i, to: i, insert: LINE + '\n' }], cursor: i, quiet: true })
+      const r = await s.change({ v: t.v, changes: [{ from: i, to: i, insert: definition(name) + '\n' }], cursor: i, quiet: true })
       if (!r.stale) { if (s.aside) await s.saved(); else note(DEFINES + path); break }
       if (r.busy) await sleep(300)
     }
@@ -642,12 +652,12 @@ async function define (files) {
 }
 
 /** From here to there; if that is one mark with all of the words in it, the words alone. */
-const within = (text, from, to) => { const m = marks(text).find(m => m.from === from && m.to === to); return m ? { from: m.in, to: m.out } : { from, to } }
+const within = (text, from, to) => { const m = marks(text, S.marks).find(m => m.from === from && m.to === to); return m ? { from: m.in, to: m.out } : { from, to } }
 
 /** Do the new words of a change that is in the paper have the colour there? */
-function tinted (c, was, text) {
-  const x = where(c, was, text, true)
-  return x.from !== undefined && (!!x.mark || marks(text.slice(x.raw.from, x.raw.to)).length > 0)
+function tinted (c, was, text, on) {
+  const x = where(c, was, text, true, on)
+  return x.from !== undefined && (!!x.mark || marks(text.slice(x.raw.from, x.raw.to), on).length > 0)
 }
 
 // ---- the answers to him: their new words go in by themselves
@@ -672,9 +682,9 @@ function note (...names) {
 async function lookAfter () {
   const pages = new Set((await navigator.locks.query()).held.map(l => l.name))
   const left = unsent(x => Object.keys(x).filter(n => !pages.has(x[n][0]) && delete x[n]))
-  await inTurn(() => define(left.filter(n => n.startsWith(DEFINES)).map(n => n.slice(DEFINES.length))))
+  await inTurn(() => define(left.filter(n => n.startsWith(DEFINES)).map(n => n.slice(DEFINES.length)), nameOf(S.marks)))
   for (const c of changes(...[...S.threads.values()].flatMap(t => t.messages)).filter(c => c.used && left.includes(c.id))) {
-    if (!await inTurn(async () => where(c, await then(c), (await sheet(c.file, true)).t.text, true).done)) continue
+    if (!await inTurn(async () => where(c, await then(c), (await sheet(c.file, true)).t.text, true, S.marks).done)) continue
     report(c, { on: false })
     await use([c], { auto: true, again: true })
   }
@@ -750,9 +760,9 @@ async function off (list) {
   let { t } = s
   for (let n = 0; n < 60; n++) {
     // Also around what he has written into them since. What is nowhere any more has no colour either.
-    const all = list.map((c, i) => where(c, was[i], t.text, true)).filter(x => x.from !== undefined)
+    const all = list.map((c, i) => where(c, was[i], t.text, true, S.marks)).filter(x => x.from !== undefined)
     if (s.opened && n < 20 && !all.length) { await sleep(150); t = await s.read(); continue }
-    const cuts = new Map(all.flatMap(x => unmark(t.text, x.raw.from, x.raw.to)).map(e => [e.from, e]))
+    const cuts = new Map(all.flatMap(x => unmark(t.text, x.raw.from, x.raw.to, S.marks)).map(e => [e.from, e]))
     if (!cuts.size) return
     const r = await s.change({ v: t.v, changes: [...cuts.values()].sort((a, b) => a.from - b.from), cursor: all[0].raw.from, quiet: true })
     if (!r.stale) return s.saved?.()
@@ -768,8 +778,8 @@ async function look (c) {
   let t = await paper('open', { file: c.file })
   const { opened } = t
   for (let n = 0; n < 60; n++) {
-    let x = where(c, was, t.text, !!c.used)
-    if (x.done) x = where(c, was, t.text, !c.used)
+    let x = where(c, was, t.text, !!c.used, S.marks)
+    if (x.done) x = where(c, was, t.text, !c.used, S.marks)
     if (x.from === undefined) {
       if (!opened || n >= 20) break
       await sleep(150)
@@ -845,7 +855,7 @@ const mark = (name, s) => { const x = s.trim(); const i = s.indexOf(x); return x
 
 /** Old and new words in one text. Where almost everything is new, only the new ones; whole: the old ones above them. */
 function difference (a, b, whole) {
-  ;[a, b] = [a, b].map(plain)
+  ;[a, b] = [a, b].map(s => plain(s, S.marks))
   const list = diffHunks(a, b, { join: true })
   const gone = list.reduce((n, x) => n + x.toA - x.fromA, 0)
   if (!a.trim() || gone > a.length * 0.65) {
@@ -870,7 +880,7 @@ function difference (a, b, whole) {
 function change (both, check) {
   const [c, twin] = both
   const busy = doing.has(c.id)
-  const copies = h('button.btn', { type: 'button', onclick: () => copy(plain(c.new), copies) }, 'Copy')
+  const copies = h('button.btn', { type: 'button', onclick: () => copy(plain(c.new, S.marks), copies) }, 'Copy')
   const button = (name, does, main) => h('button.btn', { class: main ? 'primary' : '', type: 'button', disabled: busy, onclick: does }, name)
   const x = clash.get(c.id)?.back === !!c.used ? clash.get(c.id) : null
   const verb = !c.old ? 'Insert' : c.new ? 'Replace' : 'Delete'
@@ -965,10 +975,11 @@ const choices = () => stay('choices', h('div.choices', h('button.btn.primary', {
 
 /** The words that it is about, in one line; the box is moved with it. bare: nothing else, while this computer is not connected. */
 function head (words, { back = false, bare = false } = {}) {
-  const el = h('div.head', back ? iconButton('arrow-left', 'New question', () => { view = { at: 'new' }; draw(); focusField() }) : null,
+  const list = view.from && listed(view.from).length ? view.from : null
+  const el = h('div.head', !back ? null : list ? iconButton('arrow-left', 'Back', () => { view = list; draw() }) : iconButton('arrow-left', 'New question', () => { view = { at: 'new' }; draw(); focusField() }),
     h('span.grow.quote', words ? cut(line(words), 160) : ''),
-    bare ? null : who(),
-    !bare && view.at !== 'list' && S.threads.size ? iconButton('history', 'Earlier questions', () => { view = { at: 'list' }; draw() }) : null,
+    view.news ? h('button.link', { type: 'button', onclick: () => { for (const t of unread()) run(call('read', { thread: t.id })) } }, 'Mark all as read') : bare ? null : who(),
+    !bare && (view.at !== 'list' || view.news) && S.threads.size ? iconButton('history', 'Earlier questions', () => { view = { at: 'list' }; draw() }) : null,
     iconButton('x', 'Close', close, { keys: 'Esc' }))
   el.addEventListener('pointerdown', e => {
     if (e.button || e.target.closest('button')) return
@@ -992,7 +1003,7 @@ document.addEventListener('keydown', e => {
   if (e.target !== field && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) { closeMenu(); focusField() }
 })
 // While he writes, or reads an answer or the number, a click into the paper leaves the box where it is.
-const kept = () => tell({ type: 'keep', on: !!draft.trim() || view.at === 'thread' || doing.size > 0 || (!S.key && !!C.code) })
+const kept = () => tell({ type: 'keep', on: !!draft.trim() || view.at === 'thread' || !!view.news || doing.size > 0 || (!S.key && !!C.code) })
 
 const writing = h('div.ask', field)
 function ask (reply) {
@@ -1013,6 +1024,9 @@ function toEnd (talk) {
   talk.scrollTop = end?.classList.contains('answer') && end.offsetHeight > talk.clientHeight - 24 ? from.offsetTop - talk.offsetTop - 12 : talk.scrollHeight
 }
 
+/** Opens a conversation. from: the list in which he has found it. */
+function read (t, from) { view = { at: 'thread', id: t.id, from }; draw(true) }
+
 /** Draws what is there now. down: he has just done something here, and wants to see what comes of it. */
 function draw (down = false) {
   const focused = document.activeElement === field
@@ -1028,12 +1042,18 @@ function draw (down = false) {
   } else if (view.at === 'connect') {
     children(box, stay('head', head('Connect a chat', { back: true, bare: true })), stay('paste', h('div.paste', h('div', `Paste this into the chat that should answer here${S.computer ? ` (a chat on ${S.computer})` : ''}:`), h('div.words', invite()), h('div.row', h('span.grow'), h('button.btn', { type: 'button', onclick: copyWords }, copied ? 'Copied' : 'Copy')))), note)
   } else if (view.at === 'list') {
-    const items = threads().filter(t => !view.check || unkept(t).length).map(t => {
+    const list = holder('list', () => h('div.talk.list'))
+    const at = listed(view)
+    const items = at.map(t => {
       const m = t.messages.find(m => m.role === 'user') || t.messages[0]
-      return stay(t.id, h('div.item', { class: fresh(t) ? 'fresh' : '' }, h('button.open', { type: 'button', onclick: () => { view = { at: 'thread', id: t.id }; draw(true) } }, h('div.title', cut(line(m.text) || 'New words', 90)), h('div.soft', [m.file?.name, ago(last(t))].filter(Boolean).join(' · '))),
+      // Of a new answer its beginning stands there: often that is all he wants to know.
+      const answer = view.news && line(t.messages.findLast(m => m.role === 'ai')?.text)
+      return stay(t.id, h('div.item', { class: fresh(t) ? 'fresh' : '' }, h('button.open', { type: 'button', onclick: () => read(t, { ...view, top: list.scrollTop }) }, h('div.title', cut(line(m.text) || 'New words', 90)), h('div.soft', [answer ? cut(answer, 120) : m.file?.name, ago(last(t))].filter(Boolean).map((x, i) => h('span', { class: i ? 'ago' : 'what' }, x)))),
         iconButton('trash-2', 'Delete', () => run(call('remove', { thread: t.id })))))
     })
-    children(box, stay('head', head('', { back: true })), children(holder('list', () => h('div.talk.list')), items), note)
+    const { top } = view
+    if (top !== undefined) { delete view.top; after = () => { list.scrollTop = top } }
+    children(box, stay('head', head(view.news ? (at.length > 1 ? `${at.length} new answers` : 'New answer') : '', { back: true })), children(list, items), note)
   } else if (t || pending.length) {
     const words = t ? t.messages.find(m => m.role === 'user')?.selection : pending[0].c?.selection
     const name = 'talk ' + view.id
@@ -1042,7 +1062,9 @@ function draw (down = false) {
     const low = !was || talk.scrollTop + talk.clientHeight > talk.scrollHeight - 30
     const newest = t?.messages.at(-1).id
     children(talk, t?.messages.map(m => message(t, m)), pending.map(going))
-    children(box, stay('head', head(words, { back: true })), spot(t), talk, note, ask(true))
+    const more = unread().filter(x => x !== t)
+    const onward = more.length ? stay('next', h('div.state', h('button.link', { type: 'button', onclick: () => read(more[0], view.from) }, more.length > 1 ? `Next new answer (${more.length} left)` : 'Next new answer'))) : null
+    children(box, stay('head', head(words, { back: true })), spot(t), talk, onward, note, ask(true))
     // A new answer comes into sight, unless he has scrolled up to read something else.
     if (!was || down || (low && talk.dataset.newest !== newest)) after = () => toEnd(talk)
     talk.dataset.newest = newest || ''
@@ -1053,7 +1075,10 @@ function draw (down = false) {
       : packed ? h('div.state', 'Drag the file onto chrome://extensions, then load Overleaf again.')
       : h('div.state', h('span.grow', 'There is a newer version of this button.'), h('button.link', { type: 'button', onclick: () => run(renewed()) }, 'Download')))
     const n = threads().reduce((n, t) => n + cards(unkept(t)).length, 0)
-    const left = n ? stay('check', h('div.state', h('button.link', { type: 'button', onclick: () => { view = { at: 'list', check: true }; draw() } }, `${n} AI ${n > 1 ? 'changes' : 'change'} to check`))) : null
+    const news = unread()
+    const left = n || news.length ? stay('check', h('div.state',
+      news.length ? h('button.link', { type: 'button', onclick: () => { if (news.length > 1) { view = { at: 'list', news: true }; draw() } else read(news[0]) } }, news.length > 1 ? `${news.length} new answers` : 'New answer') : null,
+      n ? h('button.link', { type: 'button', onclick: () => { view = { at: 'list', check: true }; draw() } }, `${n} AI ${n > 1 ? 'changes' : 'change'} to check`) : null)) : null
     children(box, stay('head', head(context?.selection)), ask(false), left, note, newer)
   }
   there = next

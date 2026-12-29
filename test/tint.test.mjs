@@ -2,13 +2,19 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AI, LINE, apply, bare, colour, defined, enter, marks, plain, tint, unmark, where } from '../shared/tint.js'
+import { AI, LINE, apply, bare, colour, defined, definition, enter, marks, named, plain, tint, unmark, where } from '../shared/tint.js'
 
-/** What stands in the paper when `old` in it becomes `fresh`. before, after: what is around it. */
+/** The names of the marks in a paper of somebody who has an own one, and a text as it is there. */
+const NAMES = ['abai', 'ai']
+const own = s => s.replace(/\\ai(?![A-Za-z@])/g, '\\abai')
+
+/** What stands in the paper when `old` in it becomes `fresh`. before, after: what is around it. With another name it is the same. */
 const put = (old, fresh, before = '', after = '') => {
   const text = before + old + after
   const out = apply(text, tint(text, [{ from: before.length, to: before.length + old.length, insert: fresh }]))
   assert.equal(plain(out), plain(before + fresh + after), 'without the marks it is the very text that was to go in')
+  const his = own(text)
+  assert.equal(apply(his, tint(his, [{ from: own(before).length, to: own(before + old).length, insert: own(fresh) }], NAMES)), own(out), 'with an own name')
   return out
 }
 const is = (old, fresh, want, before, after) => assert.equal(put(old, fresh, before, after), (before || '') + want + (after || ''))
@@ -188,7 +194,12 @@ test('a text without its marks, and the way back', () => {
 })
 
 /** A change of a text goes in and out again, as the page does it. */
-const goes = (c, was, now, o = {}) => { const x = where(c, was, now, !!o.back, o.on ?? true); return x.from === undefined ? x : apply(now, enter(now, [{ c, x }], o)) }
+const does = (c, was, now, o) => { const x = where(c, was, now, !!o.back, o.on ?? true); return x.from === undefined ? x : apply(now, enter(now, [{ c, x }], o)) }
+const goes = (c, was, now, o = {}) => {
+  const out = does(c, was, now, o)
+  if (o.on === undefined && typeof out === 'string') assert.equal(does({ at: own(was.slice(0, c.at)).length, old: own(c.old), new: own(c.new) }, own(was), own(now), { ...o, on: NAMES }), own(out), 'with an own name')
+  return out
+}
 
 test('a colour that comes or goes meanwhile is no change of the words', () => {
   const was = 'Before. We \\ai{analyse} the model of a market. After.'
@@ -270,6 +281,56 @@ test('where \\ai is defined, and its colour', () => {
   assert.equal(colour('\\usepackage{xcolor}'), null)
 })
 
+test('an own name: all marks of the paper count, and new words get the own one', () => {
+  const on = NAMES
+  const was = 'We \\ai{analyse the simple model} of a \\abai{large} market, and \\kai{no more} of it.'
+  assert.equal(plain(was, on), 'We analyse the simple model of a large market, and \\kai{no more} of it.')
+  assert.equal(plain(was), 'We analyse the simple model of a \\abai{large} market, and \\kai{no more} of it.')
+  assert.deepEqual(marks(was, on).map(m => m.name), ['ai', 'abai'])
+  const change = (old, fresh, text = was) => ({ at: text.indexOf(old), old, new: fresh })
+  const [out, back] = [(c, text = was) => does(c, text, text, { on }), (c, now, text = was) => does(c, text, now, { on, back: true })]
+  // Beside a mark, inside of one, across its edge, and around it.
+  const beside = change('no more} of it', 'no more} of it in here')
+  assert.equal(out(beside), was.replace('of it', 'of it \\abai{in here}'))
+  assert.equal(back(beside, out(beside)), was)
+  const inside = change('simple', 'rich')
+  assert.equal(out(inside), was.replace('simple', 'rich'), 'no mark stands in another')
+  assert.equal(back(inside, out(inside)), was)
+  const across = change('model} of a', 'theory of a')
+  assert.equal(out(across), was.replace('\\ai{analyse the simple model} of a', '\\abai{analyse the simple theory of a}'))
+  assert.equal(plain(back(across, out(across)), on), plain(was, on))
+  const two = 'They \\ai{look at it}, and this is all that they do in there. The guest pays a tea for each of the tasks.'
+  const around = { at: 0, old: two, new: plain(two, on).replace('a tea', 'a low tea') }
+  assert.equal(out(around, two), two.replace('a tea', 'a \\abai{low} tea'), 'words that stay keep the name of their mark')
+  assert.equal(back(around, out(around, two), two), two)
+  assert.equal(out(change('We \\ai{analyse the simple model} of', 'We analyse the very simple model of')), was.replace('We \\ai{analyse the simple model} of', '\\abai{We analyse the very simple model of}'), 'with a new one in them they are his')
+  // Whoever answers has written the mark himself: it gets the name that the paper has.
+  assert.equal(out(change('market', '\\ai{big} market')), was.replace('market', '\\abai{big} market'))
+  // He keeps them, and a colour that came or went since is no change of the words.
+  assert.equal(apply(was, unmark(was, 3, 10, on)), 'We analyse the simple model of a \\abai{large} market, and \\kai{no more} of it.')
+  assert.deepEqual(where(beside, was, plain(out(beside), on), false, on), { done: true })
+  assert.equal(plain('\\noindent\\abai{The} tea', on), '\\noindent The tea')
+})
+
+test('which commands of a paper are such marks', () => {
+  const line = definition('abai')
+  assert.equal(line.replace('abai', 'ai'), LINE)
+  assert.deepEqual([...named(line, 'abai')], [['abai', 'mark']])
+  assert.deepEqual([defined(line, 'abai'), defined(line), colour(line, 'abai'), colour(line)], ['mark', null, AI.rgb, null])
+  // Two of them, as in a paper whose marks take their colour by a detour.
+  const both = '\\colorlet{aicolor}{red}\n\\def\\rev@ai{\\color{aicolor}}\n\\DeclareRobustCommand{\\abai}[1]{{\\rev@ai\\rev@keep#1}}\\pdfstringdefDisableCommands{\\def\\abai#1{#1}\\def\\ai#1{#1}}\n\\DeclareRobustCommand{\\ai}[1]{{\\rev@ai\\rev@keep#1}}\n'
+  for (const mine of ['ai', 'abai', 'cdai']) assert.deepEqual(['ai', 'abai', 'cdai'].map(n => named(both, mine).get(n)), ['mark', 'mark', undefined], mine)
+  // Beside them stands the mark of his own revision, made in the same way: it is none of ours.
+  const revision = '\\colorlet{newcolor}{blue}\\def\\rev@new{\\color{newcolor}}\n\\DeclareRobustCommand{\\new}[1]{{\\rev@new\\rev@keep#1}}\n'
+  for (const x of [revision + both, both + revision]) assert.deepEqual([...named(x)].filter(([, is]) => is === 'mark').map(([n]) => n).sort(), ['abai', 'ai'])
+  assert.deepEqual([colour(both), colour(both, 'abai')], [[255, 0, 0], [255, 0, 0]])
+  // Of another person, whatever its name is: it gives its argument the colour of the AI, and does nothing else.
+  for (const x of ['\\newcommand{\\bot}[1]{\\textcolor{aicolor}{#1}}', '\\def\\bot#1{{\\color{aicolor}#1}}', '\\NewDocumentCommand{\\bot}{+m}{\\begingroup\\color{aicolor}#1\\endgroup}']) assert.equal(named(x).get('bot'), 'mark', x)
+  for (const x of ['\\newcommand{\\kai}[1]{\\textcolor{red}{#1}}', '\\newcommand{\\kai}[1]{\\textcolor{aicolor}{[Kai: #1]}}', '\\newcommand{\\kai}{\\color{aicolor}}', '\\newcommand{\\kai}[2]{\\color{aicolor}#1#2}', '\\newcommand{\\kai}[1]{\\footnote{\\color{aicolor}#1}}', LINE + '\n\\newcommand{\\kai}[1]{#1}']) assert.equal(named(x).get('kai'), 'other', x)
+  assert.equal(defined('\\newcommand{\\abai}[1]{\\textcolor{red}{#1}}', 'abai'), 'mark', 'the own one in any colour')
+  assert.equal(defined('\\newcommand{\\abai}{Abaissement}', 'abai'), 'other')
+})
+
 test('any words in any text: it is the text that was to go in, and TeX can read it', () => {
   let seed = 7
   const random = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n) }
@@ -284,6 +345,11 @@ test('any words in any text: it is the text that was to go in, and TeX can read 
     const edits = tint(text, [{ from: a.length, to: a.length + b.length, insert: c }])
     const out = apply(text, edits)
     assert.equal(plain(out), plain(a + c + d))
+    // With two names: the old mark is somebody else's.
+    const [e, f] = [a, b].map(s => s.replaceAll('\\ai{old mark}', '\\cdai{old mark}'))
+    const two = apply(e + f + own(d), tint(e + f + own(d), [{ from: e.length, to: e.length + f.length, insert: c }], ['abai', 'ai', 'cdai']))
+    assert.equal(plain(two, ['abai', 'ai', 'cdai']), plain(e + c + own(d), ['abai', 'ai', 'cdai']))
+    if (!/\\ai\{(?!old mark\})/.test(a + b + c + d)) assert.equal(two.replace(/\\(?:ab|cd)ai\{/g, '\\ai{'), out, 'the marks stand at the same places, whatever their names are')
     const before = marks(a + c + d).length
     for (const m of marks(out)) {
       const inner = out.slice(m.in, m.out)

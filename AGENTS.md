@@ -90,7 +90,7 @@ END
 - Keep macros, labels, citations and style. Change no more than was asked for.
 - `say.mjs` checks the answer and says what is wrong with it. Repair it and send it again. Signs like 𝑥 or an emoji cannot be stored in Overleaf: write LaTeX.
 - A second answer to the same question takes the place of the first one, unless the first one is already in the paper; then it is about what stands there now.
-- `\ai{...}` in the copy of the paper marks words of an AI that the user has not checked yet. Leave it out of your answer: it is added on the way into the paper.
+- `\ai{...}` in the copy of the paper marks words of an AI that the user has not checked yet; for some users it has another name (`\abai{...}`). Leave it out of your answer: it is added on the way into the paper.
 - Something for the user without a question: `node bridge/say.mjs --overleaf <project> <<'END'`, with `=== change`. It waits there for a click; with `--direct`, only if the user has asked for it here, it goes in by itself.
 
 If two folders of a project are two versions of one paper, the user can have both changed at once: `node bridge/projects.mjs --twins <project> <folder> <folder>` (`none` ends it). A change in a file of one goes into the same file of the other as well, if the same words stand there. If they do not, you get a block "from LaTeX Live itself": make that change there with `=== change`, in the words of that version. If the user wants something in one version alone, put a line `=== one version` into the answer.
@@ -127,7 +127,7 @@ In a project without a session, once the user has chosen "New chat" there (or ev
 "ais": [{ "id": "opus" }, { "id": "gpt", "command": "codex exec", "model": "gpt-6.3-astra", "effort": "max", "quick": "max" }]
 ```
 
-With `"aiDirect": false`, new words wait for a click instead of going into the paper by themselves. The server reads this file when it starts.
+With `"aiDirect": false`, new words wait for a click instead of going into the paper by themselves. With `"aiMark": "abai"` they stand in `\abai{...}` instead of `\ai{...}`, so that co-authors can tell the words of their AIs apart: up to six small letters and then `ai`. A paper that has only another mark (a command that gives its argument the colour `aicolor`) keeps that one; marks of all names are understood. The server reads this file when it starts.
 
 ## Test
 

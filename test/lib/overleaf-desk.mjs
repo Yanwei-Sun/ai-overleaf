@@ -78,10 +78,10 @@ function hands (p, name) {
  * go into the paper by themselves, as he has it; without it they wait for a click. gpt: he can choose between Opus (the
  * session that listens) and GPT. log: the one line that the program reports in this test. before: the extension that he got
  * earlier, of this version (its files are in this folder), with the program of today. stay: how long the second page is kept (ms).
- * git: the program gets the paper from Overleaf over Git, as it does for his projects; h.commit() is what Overleaf does there after a
+ * mark: the name of the mark that his new words get. git: the program gets the paper from Overleaf over Git, as it does for his projects; h.commit() is what Overleaf does there after a
  * while: all that stands in the paper now is in it.
  */
-export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, fresh = true, log = '', before, stay, git = false } = {}) {
+export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, fresh = true, log = '', before, stay, git = false, mark = 'ai' } = {}) {
   const dir = path.join(TOOL, 'sandbox', 'test tmp & more', 'ask ' + name)
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
@@ -89,7 +89,7 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
   const codex = gpt && codexIn(path.join(dir, 'programs of Codex'))
   const data = path.join(dir, 'data')
   fs.mkdirSync(data)
-  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Morgan', aiCommand: command.command, aiNew: fresh, aiDirect: direct, ais: [{ id: 'opus' }], ...(gpt ? { aiModel: 'claude-opus-5-6', aiEffort: 'max', ais: [{ id: 'opus' }, { ...codex.ai, quick: 'max' }] } : {}) }))
+  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Morgan', aiCommand: command.command, aiNew: fresh, aiDirect: direct, aiMark: mark, ais: [{ id: 'opus' }], ...(gpt ? { aiModel: 'claude-opus-5-6', aiEffort: 'max', ais: [{ id: 'opus' }, { ...codex.ai, quick: 'max' }] } : {}) }))
   fs.writeFileSync(path.join(data, 'port'), String(47189 - process.pid % 6))
   const depot = path.join(dir, 'git', '0123456789abcdef01234533')
   const commit = files => {

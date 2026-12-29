@@ -54,6 +54,26 @@ test('the same words stand in both: one card, and its buttons are for both', () 
   assert.deepEqual(await open(h), [ONE, 0])
 }))
 
+// Both versions know his own mark and \ai, as after a change of the name. In one of them the words have no mark yet.
+const OWN = Object.fromEntries(Object.entries(FILES).map(([n, x]) => [n, x.replace('\\newcommand{\\ai}', '\\newcommand{\\abai}[1]{{\\color{aicolor}#1}}\n\\newcommand{\\ai}')]))
+OWN[ONE] = OWN[ONE].replace(LONG, `\\ai{${LONG}}`)
+test('an own name for the mark: the new words get it in both, and one step back brings back what was there', () => twins('own mark', async h => {
+  const id = await ask(h, LONG)
+  await h.say([id], `=== selected\n${SHORT}\n`)
+  const now = both(h).map((x, i) => i ? x.replace(LONG, `\\abai{${SHORT}}`) : x.replace(`\\ai{${LONG}}`, `\\abai{${SHORT}}`))
+  await comes(h, () => both(h).join() === now.join(), 'both files')
+  await until(async () => (await buttons(h)).join() === 'Show,Show,Undo,Keep', 'one card')
+  await h.click('Undo')
+  await comes(h, () => both(h).join() === [OWN[ONE], OWN[TWO]].join(), 'the old words in both, with the mark that they had')
+  await until(async () => (await buttons(h)).join() === 'Show,Show,Replace,Copy', 'one card')
+  await h.click('Replace')
+  await comes(h, () => both(h).join() === now.join(), 'the new ones in both')
+  await until(async () => (await buttons(h)).join() === 'Show,Show,Undo,Keep', 'one card')
+  await h.click('Keep')
+  await comes(h, is(h, SHORT), 'both are his')
+  assert.deepEqual(['SIG/main.tex', 'MS/main.tex'].map(n => h.o.files()[n]), [OWN['SIG/main.tex'], OWN['MS/main.tex']], 'no other definition has come into them')
+}, { files: OWN, mark: 'abai' }))
+
 test('other words there: the session does it, and he sees what comes of it', () => twins('other words', async h => {
   const [old, now] = ['Farmers price each task that an uncle completes.', 'Farmers set a price for each task of an agent.']
   const id = await ask(h, old)

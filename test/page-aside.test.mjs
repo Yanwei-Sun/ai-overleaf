@@ -2,7 +2,7 @@
 // stays as it is. In a real Chrome, on pages that are built like Overleaf's and work on the same texts.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LINE } from '../shared/tint.js'
+import { LINE, definition } from '../shared/tint.js'
 import { wait as pause } from './page-lib.mjs'
 import { FILES, LONG, MAIN, desk, until } from './lib/overleaf-desk.mjs'
 
@@ -73,21 +73,21 @@ test('another file than the open one: he goes on writing, and nothing of his pag
   }, { direct: true, stay: 6000, files: { ...FILES, 'main.tex': TALL } })
 })
 
-test('the definition of the colour belongs into another file: it goes there first', async () => {
-  await desk('aside line', async h => {
+for (const mark of ['ai', 'abai']) test(`the definition of \\${mark} belongs into another file: it goes there first`, async () => {
+  await desk('aside line ' + mark, async h => {
     await h.p.evaluate(() => document.querySelector('[data-folder=sections]').click())
     await h.p.evaluate(p => document.querySelector(`[data-path="${p}"]`).click(), MODEL)
     await until(() => h.p.evaluate(p => window.joined === p, MODEL), 'the file that he has open')
     const id = await ask(h, 'The farmer cannot see the type.')
     const order = []
-    const look = () => { const f = h.o.files(); const s = `${f['main.tex'].includes(LINE)} ${f[MODEL].includes('\\ai')}`; if (order.at(-1) !== s) order.push(s); return f[MODEL] }
+    const look = () => { const f = h.o.files(); const s = `${f['main.tex'].includes(definition(mark))} ${f[MODEL].includes('\\' + mark)}`; if (order.at(-1) !== s) order.push(s); return f[MODEL] }
     await h.say([id], '=== selected\nThe farmer does not know the type.\n')
     await comes(h, () => look().includes('does not'), 'the new words')
-    assert.match(look(), /\\ai\{/)
+    assert.ok(look().includes(`\\${mark}{`))
     assert.deepEqual(order, ['false false', 'true false', 'true true'])
-    assert.equal(h.o.files()['main.tex'], defined(MAIN))
+    assert.equal(h.o.files()['main.tex'], defined(MAIN).replace(LINE, definition(mark)))
     assert.deepEqual([(await his(h)).file, (await his(h)).epoch], [MODEL, 1])
-  }, { direct: true, git: true })
+  }, { direct: true, git: true, mark })
 })
 
 test('a paper that does not come over Git: its main file is looked for in Overleaf, whatever its name is', async () => {

@@ -4,7 +4,7 @@ Select words in your Overleaf paper, press **Ask AI**, and say what you want. Th
 
 <img src="pictures/box.png" width="820" alt="Selected words in Overleaf, a request about them, and the new words in the paper">
 
-In the source, new words stand in `\ai{…}`. If the paper does not know that command yet, a line before `\begin{document}` defines it. New words for another file go in there as well, and your file stays open.
+In the source, new words stand in `\ai{…}`, or in a mark with a name of your own (`aiMark` in the settings). If the paper does not know such a command yet, a line before `\begin{document}` defines it. New words for another file go in there as well, and your file stays open.
 
 The button belongs to Chrome. It sends the question to a small server on a computer that is always on, and there your own AI answers: Claude Code, Codex, or any other that can run a command. Yanwei's computers share one server. Co-authors [run their own](#for-a-co-author).
 

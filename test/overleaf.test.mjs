@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { parse } from '../server/overleaf.js'
 import { modelName } from '../shared/model.js'
 import { brief } from '../shared/brief.js'
-import { AI, LINE } from '../shared/tint.js'
+import { AI, LINE, definition } from '../shared/tint.js'
 import { another } from '../server/ai.js'
 import { exec, reader } from '../server/codex.js'
 import { TOOL, project, sleep, start } from './lib/harness.mjs'
@@ -183,6 +183,57 @@ test('new words that go in by themselves: one window has them for a while; then 
   assert.equal((await g.thread(q.thread)).messages[1].changes[0].auto, undefined)
   await k.kill()
   await g.stop()
+})
+
+test('an own name for the mark: new words get it if the paper has it or none at all, else the one that the paper has', async () => {
+  const f = await desk('overleaf own mark', { settings: { aiMark: 'abai' } })
+  const l = await listening(f)
+  const has = whole => f.send('x', { whole, selection: '', at: 0 })
+  const paint = () => f.ask('paint', { file: 'main.tex' })
+  const paper = (before, text = TEXT) => `\\documentclass{article}\n${before}\\begin{document}\n${text}\\end{document}\n`
+  const names = async () => (await f.ask('wait', { wait: 0 })).marks
+  const [red, his, old, bot] = ['\\usepackage{xcolor}\\colorlet{aicolor}{red}\n', ...['abai', 'ai', 'bot'].map(n => `\\DeclareRobustCommand{\\${n}}[1]{{\\color{aicolor}#1}}\n`)]
+  await has(paper(red + his + old))
+  assert.deepEqual([await paint(), await names()], [{ on: ['abai', 'ai'], line: [], color: [255, 0, 0] }, ['abai', 'ai']])
+  await has(paper(red + old))
+  assert.deepEqual(await paint(), { on: ['ai', 'abai'], line: [], color: [255, 0, 0] }, 'it has \\ai alone')
+  await has(paper(red + bot))
+  assert.deepEqual([await paint(), await names()], [{ on: ['bot', 'abai', 'ai'], line: [], color: [255, 0, 0] }, ['abai', 'ai', 'bot']], 'it has the one of somebody else')
+  await has(paper(red + old + '\\newcommand{\\abai}{something else}\n'))
+  assert.deepEqual([await paint(), await names()], [{ on: true, line: [], color: [255, 0, 0] }, ['ai']])
+  await has(paper(red + '\\newcommand{\\abai}{something else}\n'))
+  assert.deepEqual([await paint(), await names()], [{ on: false, line: [], color: null }, ['ai']], 'and it has no mark')
+  await has(paper('\\newcommand{\\abai}{something else}\n\\newcommand{\\ai}{and this too}\n'))
+  assert.deepEqual([await paint(), await names()], [{ on: false, line: [], color: null }, []])
+  // The same file is read by a second one that has no mark: there the one of the paper comes in.
+  await f.send('x', { file: { ...FILE, name: 'more.tex', path: 'more.tex' }, whole: paper('', '\\input{sections/a}\n'), selection: '', at: 0 })
+  await f.send('x', { file: { ...FILE, name: 'a.tex', path: 'sections/a.tex' }, whole: 'Words.\n', selection: '', at: 0 })
+  await has(paper(red + old, '\\input{sections/a}\n'))
+  assert.deepEqual(await f.ask('paint', { file: 'sections/a.tex' }), { on: ['ai', 'abai'], line: ['more.tex'], color: [255, 0, 0] })
+  await has(paper(''))
+  assert.deepEqual(await paint(), { on: ['abai', 'ai'], line: ['main.tex'], color: AI.rgb }, 'it has none')
+  const copy = () => fs.readFileSync(path.join(f.s.data, 'overleaf', P.id, 'main.tex'), 'utf8')
+  await f.ask('lined', { file: 'main.tex' })
+  assert.equal(copy(), paper(definition('abai') + '\n'))
+  assert.deepEqual(await paint(), { on: ['abai', 'ai'], line: [], color: AI.rgb })
+  // A question about words with marks of both names: whoever answers gets the words. What comes back gets the own one.
+  const WHOLE = paper(red + his + old, TEXT.replace('We compare two formats.', 'We \\ai{compare} \\abai{two} formats.'))
+  const n = ids(l).length
+  const { thread, id } = await f.send('add a third one', { whole: WHOLE, at: WHOLE.indexOf('We \\ai{compare}'), selection: 'We \\ai{compare} \\abai{two} formats.' })
+  await wait(() => ids(l).length > n, 'printed')
+  assert.ok(l.out.includes('selected:\n> We compare two formats.\n'), l.out)
+  await say(f.s.data, [id], '=== selected\nWe compare two formats and a rule.\n=== change\n<<<<<<<\nWe compare two\n=======\nWe\n>>>>>>>\n').then(r => assert.notEqual(r.code, 0, 'two changes of the same words'))
+  await say(f.s.data, [id], '=== selected\nWe compare two formats and a rule.\n')
+  const [c] = (await f.thread(thread)).messages[1].changes
+  await f.ask('used', { change: c.id, ai: true })
+  assert.equal(copy(), WHOLE.replace('We \\ai{compare} \\abai{two} formats.', '\\abai{We compare two formats and a rule.}'))
+  await f.ask('used', { change: c.id, on: false })
+  assert.equal(copy(), WHOLE)
+  await f.ask('used', { change: c.id, ai: true })
+  await f.ask('keep', { changes: [c.id] })
+  assert.equal(copy(), paper(red + his + old, TEXT.replace('We compare two formats.', 'We compare two formats and a rule.')))
+  await l.kill()
+  await f.stop()
 })
 
 test('the colour of the AI: where the paper has it, which files need it first, and where there is none', async () => {

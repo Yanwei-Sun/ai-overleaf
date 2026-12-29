@@ -251,12 +251,13 @@
 
   // ---- the words of the AI ----------------------------------------------------------------------------------------------------
 
-  // As long as he has not checked them they stand in \ai{...}, which gives them a colour in the PDF. Here they have the same
-  // one, lightly, behind them. The browser draws it over the text that is on the screen (CSS.highlights): nothing is changed in
-  // Overleaf's own page.
+  // As long as he has not checked them they stand in \ai{...}, or in a mark with another name (names), which gives them a colour
+  // in the PDF. Here they have the same one, lightly, behind them. The browser draws it over the text that is on the screen
+  // (CSS.highlights): nothing is changed in Overleaf's own page.
   const NAME = 'ask-ai'
   const sheet = new CSSStyleSheet()
   let shade = '' // the colour, as box.js has said it
+  let names = ['ai']
   let words = [] // where they begin and end in this text:
   let of = null
   let drawn = 0
@@ -264,7 +265,7 @@
 
   function find (text) {
     const out = []
-    for (const m of text.matchAll(/\\ai(?![A-Za-z@])\s*\{/g)) {
+    for (const m of text.matchAll(new RegExp(`\\\\(?:${names.join('|')})(?![A-Za-z@])\\s*\\{`, 'g'))) {
       const from = m.index + m[0].length
       let deep = 1
       let i = from
@@ -286,7 +287,7 @@
     drawn = Date.now()
     const v = editor()
     if (!v || !shade || !CSS.highlights) return
-    if (v.state.doc !== of) { of = v.state.doc; const text = of.toString(); words = text.includes('\\ai') ? find(text) : [] }
+    if (v.state.doc !== of) { of = v.state.doc; const text = of.toString(); words = names.some(n => text.includes('\\' + n)) ? find(text) : [] }
     const { from, to } = v.viewport
     const all = words.filter(([a, b]) => a < b && a < to && b > from).slice(0, 400).map(([a, b]) => {
       const r = document.createRange()
@@ -310,8 +311,9 @@
     draw()
   }
 
-  /** The colour: [r, g, b], and whether Overleaf is dark. */
-  function tint ({ color, dark }) {
+  /** The colour: [r, g, b], the names of the marks that have it, and whether Overleaf is dark. */
+  function tint ({ color, marks, dark }) {
+    if (Array.isArray(marks) && String(marks) !== String(names)) { names = marks.filter(n => /^[A-Za-z]+$/.test(n)); of = null }
     shade = dark ? `rgb(${color.map(n => Math.round(n * 0.5 + 127))} / .3)`.replaceAll(',', ' ') : `rgb(${color.join(' ')} / .14)`
     sheet.replaceSync(`::highlight(${NAME}) { background-color: ${shade}; }`)
     draw()

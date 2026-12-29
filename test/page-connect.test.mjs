@@ -23,7 +23,7 @@ const key = h => JSON.parse(fs.readFileSync(path.join(h.data, 'links.json'))).li
 /** All that the extension has kept in this browser: 'local' or 'sync'. x: this stands there now, as if it had come from another computer. */
 const stored = (h, area, x) => h.p.extensionRealms()[0].evaluate(async (area, x) => { if (x) await chrome.storage[area].set(x); return chrome.storage[area].get() }, area, x)
 /** The same without the colour of the AI's words, which has nothing to do with the key. */
-const kept = async (...a) => { const { colors, ...rest } = await stored(...a); return rest }
+const kept = async (...a) => { const { colors, marks, ...rest } = await stored(...a); return rest }
 /** Counts in every window how often the box has asked him to connect, however short that was. */
 const first = p => p.evaluateOnNewDocument(() => { window.cards = 0; let was = false; new MutationObserver(() => { const is = !!document.querySelector('.connect'); if (is && !was) window.cards++; was = is }).observe(document, { childList: true, subtree: true }) })
 const cards = h => h.box(() => window.cards)

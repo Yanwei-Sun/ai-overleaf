@@ -198,7 +198,7 @@
       if (shown) { up(); tell({ type: 'open', most: most(), ...(waiting || {}) }) }
     } else if (m.type === 'size') { height = Math.max(60, Math.min(4000, Number(m.h) || 150)); if (shown) layout() } else if (m.type === 'close') hide()
     else if (m.type === 'keep') keep = !!m.on
-    else if (m.type === 'color') tint(m.color)
+    else if (m.type === 'color') tint(m.color, m.marks)
     else if (m.type === 'key') good(String(m.key))
     else if (m.type === 'lost') { bad = true; try { other((await store.sync.get('key')).key) } catch {} }
     else if (m.type === 'move') { const r = frame.getBoundingClientRect(); placed = { x: r.left + Number(m.x), y: r.top + Number(m.y) }; layout() } else if (m.type === 'corner') { label(corner, String(m.text).slice(0, 40)); corner.classList.toggle('new', !!m.fresh); corners() } else if (m.type === 'do') {
@@ -360,19 +360,21 @@
   }
 
   // The words of the AI that he has not checked have the colour in the source that they have in the PDF. Our page knows it from
-  // the paper; the next time it is there at once, also when the Mac cannot be reached.
+  // the paper; the next time it is there at once, also when the Mac cannot be reached. marks: the names of their marks there.
   let color = null
+  let marks = null
   const mine = document.querySelector('meta[name="ol-project_id"]').content
-  async function tint (c) {
-    if (Array.isArray(c) && c.length === 3 && c.every(n => n >= 0 && n <= 255) && String(c) !== String(color)) {
+  async function tint (c, names = marks) {
+    if (Array.isArray(c) && c.length === 3 && c.every(n => n >= 0 && n <= 255) && `${c} ${names}` !== `${color} ${marks}`) {
       color = c
-      try { const { colors } = await store.local.get('colors'); await store.local.set({ colors: { ...colors, [mine]: c } }) } catch {}
+      marks = names
+      try { const has = await store.local.get(['colors', 'marks']); await store.local.set({ colors: { ...has.colors, [mine]: c }, ...(names && { marks: { ...has.marks, [mine]: names } }) }) } catch {}
     }
     if (!color) return
     host.style.setProperty('--ai', `rgb(${color.join(' ')} / .3)`)
-    paper('tint', { color, dark: host.dataset.theme === 'dark' }).catch(() => {})
+    paper('tint', { color, marks, dark: host.dataset.theme === 'dark' }).catch(() => {})
   }
-  const tinted = async () => { try { color ||= (await store.local.get('colors')).colors?.[mine] || null } catch {} tint() }
+  const tinted = async () => { try { const has = await store.local.get(['colors', 'marks']); marks ||= has.marks?.[mine] || null; color ||= has.colors?.[mine] || null } catch {} tint() }
 
   function corners () {
     const r = document.querySelector('.cm-editor')?.getBoundingClientRect()

@@ -5,11 +5,17 @@
 // one group, around whole formulas and whole commands, never around a heading, a label, an \item, or a command that goes on
 // working after it (\small). What would need that stays without a colour. After it a check compares: without the marks the
 // text must be the very one that was to go in, and each mark must be closed where it was meant to be.
+//
+// A mark can have another name than \ai: each person can have an own one (\abai), so that co-authors can tell them apart. The
+// names that count in a paper are given to all functions here (on): that of new words comes first; true: \ai alone; false: none.
 
 import { diffHunks } from './textdiff.js'
 import { plan } from './place.js'
 
 const words = s => s.trim().split(/\s+/)
+const listed = on => on === true ? ['ai'] : on || []
+/** Is there one of these commands in it? */
+const has = (s, names) => names.some(n => s.includes('\\' + n)) && new RegExp(`\\\\(?:${names.join('|')})(?![A-Za-z@])`).test(s)
 
 // ---- what TeX does with a command ---------------------------------------------------------------------------------------------
 
@@ -148,8 +154,9 @@ function formula (s, i, close, end) {
  *   bar    no mark goes around it or across it; lists: the texts in it, each for itself
  *   note   a comment
  */
-export function read (s) {
+export function read (s, on = true) {
   const { brace, env, doc } = pairs(s)
+  const names = ['ai', ...listed(on)]
   const blank = i => i + at(/[ \t]*(?:\n[ \t]*(?!\n))?/y, s, i)[0].length
   const over = i => i + (at(/<[-\d,+.|@a-z: ]{1,20}>/y, s, i)?.[0].length || 0) // \item<2->
   const optional = (i, end) => { // the end of [...] at i, or i
@@ -196,7 +203,7 @@ export function read (s) {
       if (i > start) out.push({ k: 'text', from: start, to: i })
       // With a mark in it already, or with anything that no mark can hold, nothing goes around it.
       if (k === 'in' && lists.some(l => l.some(x => x.k === 'bar'))) k = 'bar'
-      if (k === 'atom' && /\\ai(?![A-Za-z@])/.test(s.slice(i, to))) k = 'bar'
+      if (k === 'atom' && has(s.slice(i, to), names)) k = 'bar'
       out.push({ k, from: i, to, ...(lists ? { lists } : {}) })
       i = start = to
     }
@@ -228,7 +235,7 @@ export function read (s) {
     return alone(out)
   }
 
-  const known = name => name in NEVER || name in TEXT || name in INSIDE || REFERENCE.test(name) || /^(?:item|begin|end)$/.test(name)
+  const known = name => names.includes(name) || name in NEVER || name in TEXT || name in INSIDE || REFERENCE.test(name) || /^(?:item|begin|end)$/.test(name)
 
   // A backslash and a sign that is no letter.
   function sign (i, end, put, go) {
@@ -257,7 +264,7 @@ export function read (s) {
     if (name === 'verb' || name === 'lstinline') return put('bar', Math.min(end, Math.max(to, verb(s, i))))
     if (name === 'item') { to = over(to); const k = blank(to); const o = optional(k, end); return put('bar', o > k ? o : to) }
     if (name === 'cmidrule') { const x = at(/(?:\[[^\]]*\])?(?:\([^)]*\))?\s*\{[^{}]*\}/y, s, to); return put('bar', x ? to + x[0].length : to) }
-    if (name === 'ai') return put('bar', args(to, end, { most: 1 }).to)
+    if (names.includes(name)) return put('bar', args(to, end, { most: 1 }).to)
     if (DEFINES.has(name)) return put('bar', args(to, end, { defines: true }).to)
     if (/^if[a-zA-Z]*$/.test(name) && name !== 'iff' && !(name in NEVER)) return put('bar', to)
     if (name in NEVER) {
@@ -320,7 +327,7 @@ export function read (s) {
       for (let m; a < z && (m = at(skip, s, a));) a += m[0].length
       while (z > a && /\s/.test(s[z - 1])) z--
       const x = s.slice(a, z)
-      if (a < z && /[A-Za-z0-9]/.test(x.replace(/%[^\n]*/g, '')) && !/(^|[^\\])%[^\n]*$/.test(x) && !/\\ai(?![A-Za-z@])/.test(x)) out.push([{ k: 'atom', from: a, to: z }])
+      if (a < z && /[A-Za-z0-9]/.test(x.replace(/%[^\n]*/g, '')) && !/(^|[^\\])%[^\n]*$/.test(x) && !has(x, names)) out.push([{ k: 'atom', from: a, to: z }])
     }
     for (let k = from; k < end;) {
       const c = s[k]
@@ -340,7 +347,7 @@ export function read (s) {
       }
       if (m[1] === 'left') deep++
       if (m[1] === 'right') deep = Math.max(0, deep - 1)
-      if (!deep && /^(?:label|tag|intertext|shortintertext|nonumber|notag|eqno|hline|displaybreak|old|ai|allowdisplaybreaks)$/.test(m[1])) {
+      if (!deep && (names.includes(m[1]) || /^(?:label|tag|intertext|shortintertext|nonumber|notag|eqno|hline|displaybreak|old|allowdisplaybreaks)$/.test(m[1]))) {
         cell(k)
         k = /^(?:nonumber|notag|hline|allowdisplaybreaks)$/.test(m[1]) ? to : args(m[1] === 'tag' && m[2] ? to + 1 : to, end, { most: 1 }).to
         start = k
@@ -383,24 +390,25 @@ export function closing (s, i) {
   return -1
 }
 
-/** All \ai{...} of a text: { from, in, out, to }; the words stand from `in` to `out`. */
-export function marks (s) {
+/** All \ai{...} of a text: { from, in, out, to, name }; the words stand from `in` to `out`. */
+export function marks (s, on = true) {
   const out = []
-  if (!s.includes('\\ai')) return out
-  const re = /(\\+)ai(?![A-Za-z@])[ \t]*\{/g
+  const names = listed(on)
+  if (!names.some(n => s.includes('\\' + n))) return out
+  const re = new RegExp(`(\\\\+)(${names.join('|')})(?![A-Za-z@])[ \\t]*\\{`, 'g')
   for (let m; (m = re.exec(s));) {
-    if (m[1].length % 2 === 0) continue // a line break, and then the letters "ai"
+    if (m[1].length % 2 === 0) continue // a line break, and then these letters
     const open = m.index + m[0].length - 1
     const z = closing(s, open)
-    if (z >= 0) out.push({ from: m.index + m[1].length - 1, in: open + 1, out: z, to: z + 1 })
+    if (z >= 0) out.push({ from: m.index + m[1].length - 1, in: open + 1, out: z, to: z + 1, name: m[2] })
   }
   return out
 }
 
 /** The changes that take away the marks which have something of from..to in them, or lie in it. Nothing else changes. */
-export function unmark (s, from = 0, to = s.length) {
+export function unmark (s, from = 0, to = s.length, on = true) {
   const out = []
-  for (const m of marks(s)) {
+  for (const m of marks(s, on)) {
     if (from === to ? m.from > from || m.to < from : m.from >= to || m.to <= from) continue
     // \noindent\ai{The} is not \noindentThe
     const glued = /\\[A-Za-z@]+$/.test(s.slice(Math.max(0, m.from - 40), m.from)) && /[A-Za-z]/.test(s[m.in] || '')
@@ -413,27 +421,28 @@ export function unmark (s, from = 0, to = s.length) {
 export const apply = (s, edits) => { let out = ''; let i = 0; for (const e of edits) { out += s.slice(i, e.from) + e.insert; i = e.to } return out + s.slice(i) }
 
 /** The text without any marks. */
-export const plain = s => s.includes('\\ai') ? apply(s, unmark(s)) : s
+export const plain = (s, on = true) => apply(s, unmark(s, 0, s.length, on))
 
-// What had a colour in a text, in the letters of the text without marks.
-function coloured (s) {
+// What had a colour in a text, in the letters of the text without marks, and the name of its mark.
+function coloured (s, on) {
   const out = []
   let gone = 0
-  for (const x of unmark(s)) {
+  for (const x of unmark(s, 0, s.length, on)) {
     const n = x.from - gone
-    if (s[x.from] === '\\') out.push([n + x.insert.length]); else out.findLast(w => w.length === 1)?.push(n)
+    const name = /^\\([A-Za-z]+)/.exec(s.slice(x.from, x.to))?.[1]
+    if (name) out.push([n + x.insert.length, -1, name]); else out.findLast(w => w[1] < 0)?.splice(1, 1, n)
     gone += x.to - x.from - x.insert.length
   }
-  return out.filter(w => w.length === 2 && w[1] > w[0])
+  return out.filter(w => w[1] > w[0])
 }
 
-// Which words of `fresh` are new: ranges in it. was: what had a colour in `old`, and keeps it.
+// Which words of `fresh` are new: ranges in it. was: what had a colour in `old`, and keeps it; these have the name of their mark.
 function news (old, fresh, was) {
   const hunks = diffHunks(old, fresh)
   const out = hunks.filter(h => h.toB > h.fromB).map(h => [h.fromB, h.toB])
   let [a, b] = [0, 0]
   const same = [...hunks.map(h => { const x = [a, h.fromA, b - a]; a = h.toA; b = h.toB; return x }), [a, old.length, b - a]]
-  for (const [p, q] of was) for (const [from, to, by] of same) if (Math.max(p, from) < Math.min(q, to)) out.push([Math.max(p, from) + by, Math.min(q, to) + by])
+  for (const [p, q, name] of was) for (const [from, to, by] of same) if (Math.max(p, from) < Math.min(q, to)) out.push([Math.max(p, from) + by, Math.min(q, to) + by, name])
   return out.sort((x, y) => x[0] - y[0])
 }
 
@@ -458,13 +467,13 @@ const thing = n => 'XXXX'.slice(0, n).padEnd(n, '\0')
  * Changes of a text, { from, to, insert } in the order of their places, with the new words in \ai{...}. One of them can come
  * back wider: a formula of which a half was to change is replaced as a whole. What cannot have a colour comes back as it was.
  */
-export function tint (text, edits) {
+export function tint (text, edits, on = true) {
   const plan = edits.map(e => {
     const old = text.slice(e.from, e.to)
-    const [was, fresh] = [plain(old), plain(e.insert)]
+    const [was, fresh] = [plain(old, on), plain(e.insert, on)]
     // Whoever wrote the marks has said what is new. So has he who has changed nothing but the marks.
     const own = (fresh !== e.insert && was === old) || fresh === was
-    return { ...e, own, fresh: own ? e.insert : fresh, news: own ? [] : news(was, fresh, coloured(old)) }
+    return { ...e, own, fresh: own ? e.insert : fresh, news: own ? [] : news(was, fresh, coloured(old, on)) }
   })
   if (!plan.some(e => e.news.length)) return edits
 
@@ -473,7 +482,7 @@ export function tint (text, edits) {
   let i = 0
   for (const e of plan) { s += text.slice(i, e.from); e.a = s.length; s += e.fresh; e.z = s.length; i = e.to }
   s += text.slice(i)
-  for (const e of plan) { e.pieces = e.news.map(([a, z]) => [e.a + a, e.a + z]); e.wraps = [] }
+  for (const e of plan) { e.pieces = e.news.map(([a, z, name]) => [e.a + a, e.a + z, name]); e.wraps = [] }
 
   const level = nodes => {
     let run = []
@@ -548,7 +557,7 @@ export function tint (text, edits) {
     }
     for (const x of inner) for (const l of x.lists) level(l)
   }
-  try { level(read(s)) } catch { return edits }
+  try { level(read(s, on)) } catch { return edits }
 
   // A mark that begins or ends outside of its change makes the change wider, unless another one is there.
   for (const e of plan) {
@@ -564,21 +573,24 @@ export function tint (text, edits) {
     let i = e.A
     e.meant = []
     for (const [a, z] of e.wraps) {
+      // Words of which none is new keep the name that their mark had.
+      const all = e.pieces.filter(p => p[0] < z && p[1] > a)
+      const name = all.length && all.every(p => p[2]) ? all[0][2] : listed(on)[0]
       insert += s.slice(i, a)
-      e.meant.push([insert.length, insert.length + z - a + 5])
-      insert += '\\ai{' + s.slice(a, z) + '}'
+      e.meant.push([insert.length, insert.length + z - a + name.length + 3])
+      insert += `\\${name}{${s.slice(a, z)}}`
       i = z
     }
     return { from: e.from - (e.a - e.A), to: e.to + (e.Z - e.z), insert: insert + s.slice(i, e.Z) }
   })
-  return sound(text, edits, plan, done) ? done : edits
+  return sound(text, edits, plan, done, on) ? done : edits
 }
 
 // Without the marks it is the text that was to go in, each mark is closed where it was meant to be, and none stands in another.
-function sound (text, edits, plan, done) {
+function sound (text, edits, plan, done, on) {
   const is = apply(text, done)
-  if (plain(is) !== plain(apply(text, edits))) return false
-  const all = marks(is)
+  if (plain(is, on) !== plain(apply(text, edits), on)) return false
+  const all = marks(is, on)
   let shift = 0
   for (const [k, e] of plan.entries()) {
     const d = done[k]
@@ -594,18 +606,18 @@ function sound (text, edits, plan, done) {
 // ---- where words belong, as if no mark were there ----------------------------------------------------------------------------------
 
 /** Words with a mark around them, but not around the blanks at their ends. As they are, if their braces do not fit. */
-const wrap = s => s.trim() && closing('{' + s + '}', 0) === s.length + 1 ? s.replace(/^(\s*)([^]*?)(\s*)$/, (_, a, x, z) => a + '\\ai{' + x + '}' + z) : s
+const wrap = (s, name) => s.trim() && closing('{' + s + '}', 0) === s.length + 1 ? s.replace(/^(\s*)([^]*?)(\s*)$/, (_, a, x, z) => `${a}\\${name}{${x}}${z}`) : s
 
 /**
  * A text without its marks. to(i): the place there of place i of the text itself. region(a, z): where the words from a to z
  * stand in the text itself, with the marks that lie in them. If they begin or end in the middle of a mark, it is as wide as
- * that mark, and `before` and `after` are the words that came along; raw: without these. mark: the one around all of it.
- * words(a, z): these words with the colour that they have there.
+ * that mark, and `before` and `after` are the words that came along (names: of their marks); raw: without these. mark: the one
+ * around all of it. words(a, z): these words with the colour that they have there.
  */
 export function bare (s, on = true) {
-  const list = on ? marks(s) : []
+  const list = marks(s, on)
   if (!list.length) return { text: s, to: i => i, region: (from, to) => ({ from, to, before: '', after: '', raw: { from, to }, mark: null }), words: (a, z) => s.slice(a, z) }
-  const cuts = unmark(s)
+  const cuts = unmark(s, 0, s.length, on)
   const parts = [] // what stays: [from, to] in the text itself, and where it begins in the new one
   let i = 0
   let n = 0
@@ -626,11 +638,11 @@ export function bare (s, on = true) {
     const mark = all.find(m => m.a <= a && m.z >= z && !whole.includes(m)) || null
     const left = all.find(m => m.a < a && a < m.z && m.z < z)
     const right = all.find(m => a < m.a && m.a < z && z < m.z)
-    return { from: left ? left.from : raw.from, to: right ? right.to : raw.to, before: left ? text.slice(left.a, a) : '', after: right ? text.slice(z, right.z) : '', raw, mark }
+    return { from: left ? left.from : raw.from, to: right ? right.to : raw.to, before: left ? text.slice(left.a, a) : '', after: right ? text.slice(z, right.z) : '', names: [left?.name, right?.name], raw, mark }
   }
   const words = (a, z) => {
     let out = ''
-    for (const m of all) if (m.a < z && m.z > a && m.a < m.z) { out += text.slice(a, Math.max(a, m.a)) + wrap(text.slice(Math.max(a, m.a), Math.min(z, m.z))); a = Math.min(z, m.z) }
+    for (const m of all) if (m.a < z && m.z > a && m.a < m.z) { out += text.slice(a, Math.max(a, m.a)) + wrap(text.slice(Math.max(a, m.a), Math.min(z, m.z)), m.name); a = Math.min(z, m.z) }
     return out + text.slice(a, z)
   }
   return { text, to, region, words }
@@ -640,13 +652,12 @@ export function bare (s, on = true) {
  * What to do for a change { at, old, new } of the text `was`, now that the text is `now`: see plan() in place.js. All is
  * looked for as if no mark were there: a colour that came or went since is no change of the words. from, to: as wide as
  * region() says; old: the old words with the colour that they had. other: the words that somebody has written there, without
- * marks. on: \ai is such a mark in this paper.
+ * marks. on: the names of the marks in this paper.
  */
 export function where (c, was, now, back = false, on = true) {
   const n = bare(now, on)
   const w = typeof was === 'string' ? bare(was, on) : null
-  const strip = s => on ? plain(s) : s
-  const d = { at: null, old: strip(c.old), new: strip(c.new) }
+  const d = { at: null, old: plain(c.old, on), new: plain(c.new, on) }
   if (w && Number.isInteger(c.at)) { d.at = w.to(c.at); d.old = w.text.slice(d.at, Math.max(d.at, w.to(c.at + c.old.length))) }
   const x = plan(d, w && w.text, n.text, back)
   if (x.from === undefined) return x
@@ -654,17 +665,21 @@ export function where (c, was, now, back = false, on = true) {
   return { ...x, ...n.region(x.from, x.to), old: then ? w.words(d.at, d.at + d.old.length) : c.old, marked: !!then && !!w.region(d.at, d.at + d.old.length).mark }
 }
 
+// Whoever answers has written a mark himself, where there was none: it gets the name that new words have here.
+const renamed = (c, on) => marks(c.old, on).length ? c.new : apply(c.new, marks(c.new, on).map(m => ({ from: m.from + 1, to: m.from + 1 + m.name.length, insert: on[0] })))
+
 /**
  * The changes of one file as edits of its text of now: list = [{ c, x }], x is what where() has said, in the order of their
- * places. back: the old words come back. on: \ai is a mark in this paper; then the new words get one.
+ * places. back: the old words come back. on: the names of the marks in this paper; the new words get the first one.
  */
 export function enter (now, list, { back = false, on = true } = {}) {
   if (!back) {
-    const edits = list.map(({ c, x }) => ({ from: x.from, to: x.to, insert: x.before + c.new + x.after }))
-    return on ? tint(now, edits) : edits
+    const edits = list.map(({ c, x }) => ({ from: x.from, to: x.to, insert: x.before + (on ? renamed(c, listed(on)) : c.new) + x.after }))
+    return on ? tint(now, edits, on) : edits
   }
   return list.flatMap(({ x }) => {
-    const edit = { from: x.from, to: x.to, insert: wrap(x.before) + (x.mark && x.marked ? plain(x.old) : x.old) + wrap(x.after) }
+    const [left, right] = x.names || []
+    const edit = { from: x.from, to: x.to, insert: wrap(x.before, left) + (x.mark && x.marked ? plain(x.old, on) : x.old) + wrap(x.after, right) }
     // The mark around it was made for the new words (a whole formula, of which he had selected a half): it goes as well.
     if (!x.mark || x.marked) return [edit]
     const m = x.mark
@@ -679,8 +694,9 @@ export function enter (now, list, { back = false, on = true } = {}) {
  * paper that has it already, it is changed there: \definecolor{aicolor}. Overleaf's source and the box take it from the paper.
  */
 export const AI = { name: 'blue', rgb: [0, 0, 255] }
-/** This stands directly before \begin{document} of a paper that does not know \ai. */
-export const LINE = `\\usepackage{xcolor}\\definecolor{aicolor}{RGB}{${AI.rgb}}\\providecommand{\\ai}[1]{{\\color{aicolor}#1}} % AI changes that are not checked yet: ${AI.name}`
+/** This stands directly before \begin{document} of a paper that does not know such a mark. */
+export const definition = name => `\\usepackage{xcolor}\\definecolor{aicolor}{RGB}{${AI.rgb}}\\providecommand{\\${name}}[1]{{\\color{aicolor}#1}} % AI changes that are not checked yet: ${AI.name}`
+export const LINE = definition('ai')
 
 export const uncommented = s => s.replace(/(^|[^\\])((?:\\\\)*)%[^\n]*/g, '$1$2')
 
@@ -702,30 +718,44 @@ function printed (s) {
 /** Has this text a colour of the name that LINE gives it? Then \ai is ours, however it takes that colour. */
 const OURS = /\\(?:colorlet|definecolor|providecolor)\s*\{\s*aicolor\s*\}/
 
-/** What \ai is in this text: null, 'mark' (it gives its argument a colour), or 'other'. */
-export function defined (s) {
+/** Does it nothing but give its argument a colour? */
+const alone = body => body.replace(/\\(?:text)?color\s*(?:\[\w+\]\s*)?\{[^{}]*\}|\\(?:new|leavevmode|begingroup|endgroup|protect|relax|ignorespaces|unskip)(?![A-Za-z@])|\\[A-Za-z]*@[A-Za-z@]*|[{}\s]/g, '') === '#1'
+
+/**
+ * The commands that this text defines: name -> 'mark' (it gives its argument a colour) or 'other'. \ai and the own name (own)
+ * are ours in any colour, any other command only if all that it does is to give its argument the one that is called aicolor,
+ * itself or by a command that is that colour (\def\x@ai{\color{aicolor}}). A paper has other marks of this kind: \new.
+ */
+export function named (s, own = 'ai') {
   s = printed(uncommented(s))
   const ours = OURS.test(s)
-  let is = null
-  const re = /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand|def|gdef|let|newrobustcmd|DeclareMathOperator)\s*\*?\s*(?:\{\s*\\ai\s*\}|\\ai(?![A-Za-z@]))\s*/g
+  const detours = [...s.matchAll(/\\def\s*(\\[A-Za-z]*@[A-Za-z@]*)\s*\{\s*\\color\s*\{\s*aicolor\s*\}\s*\}/g)].map(m => m[1])
+  const out = new Map()
+  const re = /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand|def|gdef|let|newrobustcmd|DeclareMathOperator)\s*\*?\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+)(?![A-Za-z@]))\s*/g
   for (let m; (m = re.exec(s));) {
+    const name = m[1] || m[2]
     const rest = s.slice(m.index + m[0].length)
     const one = /^(?:\[1\]\s*|#1\s*|\{\s*\+?m\s*\}\s*)\{/.exec(rest)
     const z = one ? bracket(rest, one[0].length - 1) : -1
     const body = z < 0 ? '' : rest.slice(one[0].length, z)
-    if (/\\providecommand|\\Provide/.test(m[0]) && is) continue
-    is = /#1/.test(body) && (ours || /\\(?:text)?color\b/.test(body) || /^\s*\{?\s*\\new\s*\{\s*#1/.test(body)) ? 'mark' : 'other'
+    if (/\\providecommand|\\Provide/.test(m[0]) && out.has(name)) continue
+    const is = name === 'ai' || name === own
+      ? /#1/.test(body) && (ours || /\\(?:text)?color\b/.test(body) || /^\s*\{?\s*\\new\s*\{\s*#1/.test(body))
+      : alone(body) && (/\\(?:text)?color\s*\{\s*aicolor\s*\}/.test(body) || (body.match(/\\[A-Za-z]*@[A-Za-z@]*/g) || []).some(x => detours.includes(x)))
+    out.set(name, is ? 'mark' : 'other')
   }
-  return is
+  return out
 }
+/** What \ai, or the mark of this name, is in this text: null, 'mark', or 'other'. */
+export const defined = (s, name = 'ai') => named(s, name).get(name) || null
 
 const NAMED = { black: '000000', white: 'ffffff', red: 'ff0000', green: '00ff00', blue: '0000ff', cyan: '00ffff', magenta: 'ff00ff', yellow: 'ffff00', gray: '808080', darkgray: '404040', lightgray: 'bfbfbf', brown: 'bf8040', lime: 'bfff00', olive: '808000', orange: 'ff8000', pink: 'ffbfbf', purple: 'bf0040', teal: '008080', violet: '800080', Red: 'ed1b23', Blue: '2d2f92', Green: '00a64f', Orange: 'f58137', Purple: '99479b', Magenta: 'ec008c', Cyan: '00aeef', Brown: '792500', BrickRed: 'b6321c', BurntOrange: 'f7921d', RedOrange: 'f26035', Bittersweet: 'c04f17', Maroon: 'af3235', NavyBlue: '006eb8', RoyalBlue: '0071bc', MidnightBlue: '006795', Cerulean: '00a2e3', ProcessBlue: '00b0f0', Violet: '58429b', Plum: '92268f', Teal: '008080', TealBlue: '00aeb3', ForestGreen: '009b55', OliveGreen: '3c8031', PineGreen: '008b72', SeaGreen: '3fbc9d', DarkOrange: 'ff8c00', DarkBlue: '00008b', DarkRed: '8b0000', DarkGreen: '006400', Crimson: 'dc143c' }
 const hex = x => [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16))
 
-/** The colour of \ai in this paper, as the PDF has it: [r, g, b], or null if nobody can tell. */
-export function colour (s) {
+/** The colour of \ai in this paper, or of the mark of this name, as the PDF has it: [r, g, b], or null if nobody can tell. */
+export function colour (s, name = 'ai') {
   s = uncommented(s)
-  const body = /\\ai\s*\}?\s*(?:\[1\]|#1|\{\s*\+?m\s*\})\s*\{([^\n]*)/.exec(s)?.[1]
+  const body = new RegExp(`\\\\${name}\\s*\\}?\\s*(?:\\[1\\]|#1|\\{\\s*\\+?m\\s*\\})\\s*\\{([^\\n]*)`).exec(s)?.[1]
   if (body === undefined) return null
   const value = (model, x) => {
     const n = x.split(',').map(Number)

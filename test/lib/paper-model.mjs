@@ -103,7 +103,7 @@ export function model (files, { join = () => 300, leave = 40, react = 12, r = ()
   vm.runInNewContext(code, {
     // What draws the colour of the AI's words: there is nothing to be seen here.
     CSS: {}, CSSStyleSheet: class { replaceSync () {} }, MutationObserver: class { observe () {} disconnect () {} }, clearTimeout: off,
-    document, window, AbortController, CustomEvent: class { constructor (type, { detail }) { Object.assign(this, { type, detail }) } }, Date: class extends Date { static now () { return now } },
+    location: { hash: '', pathname: '/project/x', search: '' }, document, window, AbortController, CustomEvent: class { constructor (type, { detail }) { Object.assign(this, { type, detail }) } }, Date: class extends Date { static now () { return now } },
     setTimeout: (f, ms) => at(ms, f), setInterval: (f, ms) => at(ms, f, ms), clearInterval: off, Object, JSON, Math, Array, Promise, Error, String, Map
   })
 

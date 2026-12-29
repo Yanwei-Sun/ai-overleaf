@@ -187,6 +187,38 @@ test('the source: the words in \\ai{...} have the colour of the PDF, wherever he
   }, { direct: true, files: { ...FILES, 'main.tex': marked } })
 })
 
+test('an own name for the mark: new words get it, also in place of words that stand in \\ai{...}, and the source shows both', async () => {
+  const both = ['abai', 'ai'].map(n => `\\newcommand{\\${n}}[1]{{\\color{aicolor}#1}}\n`).join('')
+  const was = MAIN.replace('\\begin{document}', '\\usepackage{xcolor}\\colorlet{aicolor}{red}\n' + both + '\\begin{document}').replace(LONG, '\\ai{' + LONG + '}').replace('a mint tea', '\\abai{a mint tea}')
+  await desk('direct own mark', async h => {
+    await h.drag(LONG)
+    await h.press('beside')
+    await h.asks('Say this in fewer words.')
+    const { id, block } = await h.asked(1)
+    assert.ok(block.includes(LONG) && !block.includes('ai{'), block)
+    // Both have the colour of the paper in the source.
+    const RED = 'rgba(255, 0, 0, 0.14)'
+    await until(async () => String(await coloured(h)) === String([['a mint tea', LONG], RED]), 'both names')
+    await h.say([id], '=== selected\n' + SHORT + '\n')
+    await h.sees('Replaced')
+    const now = was.replace('\\ai{' + LONG + '}', '\\abai{' + SHORT + '}')
+    assert.equal(await h.raw(), now, 'nothing else has changed, and the paper has got no other definition')
+    assert.ok(!/\\(?:ab)?ai/.test(await h.seen()), 'he does not see the mark in the box')
+    await until(async () => String(await coloured(h)) === String([['a mint tea', SHORT], RED]), 'the new words too')
+    await h.click('Undo')
+    await until(async () => await h.raw() === was, 'the old words again, in their own mark')
+    await h.click('Replace')
+    await until(async () => await h.raw() === now, 'the new words again')
+    await h.click('Keep')
+    await until(async () => await h.raw() === was.replace('\\ai{' + LONG + '}', SHORT), 'they are his now')
+    // He loads Overleaf again while the Mac is away: the names are there as well.
+    h.s.line.cut()
+    await h.p.reload()
+    await until(async () => String(await coloured(h)) === String([['a mint tea', LONG], RED]), 'both again', 30000)
+    h.problems.splice(0, 100, ...h.problems.filter(x => !/ERR_|Failed to load/.test(x)))
+  }, { direct: true, mark: 'abai', files: { ...FILES, 'main.tex': was } })
+})
+
 // Its files as they were; not in the project on GitHub, where nobody had it.
 const OLD = { skip: !fs.existsSync(new URL('lib/ask-1.3', import.meta.url)) }
 test('the extension of before (1.3): the open file changes by itself while the box is open; the rest waits for his click', OLD, async () => {

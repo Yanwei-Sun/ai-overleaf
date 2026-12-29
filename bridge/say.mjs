@@ -22,7 +22,7 @@
 //   node bridge/say.mjs --overleaf <project> <<'END'      the same without a question: it waits for him in Overleaf, and the
 //                                                         new words for his click; with --direct they go in by themselves
 //
-// They have a colour in the PDF until he keeps them. Do not write \ai{...} for that yourself.
+// They have a colour in the PDF until he keeps them. Do not write the mark for that (\ai{...}, or with another name) yourself.
 //
 // Answering again replaces the answer, unless he has put new words of it into the paper already: then it stands below it, and
 // "=== selected" means what stands there now. An answer that cannot be used is refused with the reason. --data: another data folder. --name, --model: another name, or model, than that of the one who listens.
