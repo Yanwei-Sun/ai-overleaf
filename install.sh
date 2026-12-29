@@ -1,12 +1,14 @@
 #!/bin/zsh
 # Puts the button "Ask AI in Overleaf" on this Mac, or brings it up to date:
 #
-#   ./install.sh [address of the server]
+#   ./install.sh http://127.0.0.1:47190     the server on this Mac: README.md
+#   ./install.sh https://<address>          a server of your own on the internet: AGENTS.md
+#   ./install.sh                            once more, with the address that it has
 #
 # - a copy of this project in ~/Library/Application Support/Ask AI in Overleaf/ai-overleaf; Chrome loads its folder "extension"
 # - a job of macOS that runs "git pull --ff-only" there every 15 minutes, with the sign-in that gh or git has on this Mac;
 #   its log is ~/Library/Logs/ask-ai-in-overleaf.log
-# It can be run again at any time. uninstall.sh takes both away. The address: only for a server of your own.
+# uninstall.sh takes both away.
 
 set -eu
 copy="$HOME/Library/Application Support/Ask AI in Overleaf/ai-overleaf"
@@ -15,6 +17,11 @@ plist="$HOME/Library/LaunchAgents/$label.plist"
 log="$HOME/Library/Logs/ask-ai-in-overleaf.log"
 here=${0:A:h}
 fail () { print -ru2 -- "$1"; exit 1 }
+
+server=${1:-}
+server=${server%/}
+[[ -n $server || -d $copy/.git ]] || fail 'Which server shall the button ask? ./install.sh http://127.0.0.1:47190 takes the one on this Mac.'
+[[ -z $server || $server =~ '^(http://127\.0\.0\.1:[0-9]+|https://[A-Za-z0-9.-]+)$' ]] || fail "This is no address of a server: $server"
 
 git=$(command -v git) && git --version > /dev/null 2>&1 || fail 'Git is missing. Run "xcode-select --install", then this again.'
 
@@ -47,7 +54,7 @@ fi
 agent=$(launchctl getenv SSH_AUTH_SOCK 2> /dev/null) || agent=
 env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH=/usr/bin:/bin:/usr/sbin:/sbin GIT_TERMINAL_PROMPT=0 ${agent:+SSH_AUTH_SOCK=$agent} "$git" -C "$copy" pull --ff-only --quiet || fail "The copy cannot be updated: $copy"
 
-[[ -z ${1:-} ]] || print -r -- "globalThis.ASK = {\"server\":\"${1%/}\",\"updates\":true}" > "$copy/extension/config.js"
+[[ -z $server ]] || print -r -- "globalThis.ASK = {\"server\":\"$server\",\"updates\":true}" > "$copy/extension/config.js"
 
 x () { print -rn -- "${${${1//&/&amp;}//</&lt;}//>/&gt;}" }
 mkdir -p "${plist:h}" "${log:h}"

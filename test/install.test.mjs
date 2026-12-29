@@ -68,7 +68,12 @@ test('the first time, again, a newer version, and away with it', () => {
   const c = computer('all')
   const first = path.join(c.dir, 'cloned & here')
   c.git(c.dir, 'clone', '-q', c.hub, first)
-  const r = c.run(path.join(first, 'install.sh'))
+  const which = c.run(path.join(first, 'install.sh'))
+  assert.equal(which.code, 1)
+  assert.match(which.err, /^Which server shall the button ask\? /)
+  assert.equal(c.run(path.join(first, 'install.sh'), 'papers.test').code, 1, 'no address')
+  assert.equal(fs.existsSync(c.copy), false)
+  const r = c.run(path.join(first, 'install.sh'), 'https://papers.test')
   assert.deepEqual([r.code, r.err], [0, ''])
   assert.match(r.out, /^Ask AI in Overleaf 5\.0 is in .*\/ai-overleaf and is kept up to date from now on\.\n\nIn Chrome: /)
   assert.deepEqual(asked(r, 'open'), [`open -R ${c.copy}/extension`])
@@ -118,7 +123,7 @@ test('with gh, as for a private project: its sign-in, which stands only in the c
   // It was cloned with a key for SSH, which the job may not have.
   c.git(c.work, 'remote', 'add', 'origin', 'git@github.com:Yanwei-Sun/ai-overleaf.git')
   for (const from of [c.work, c.copy]) {
-    const r = c.run(path.join(from, 'install.sh'))
+    const r = c.run(path.join(from, 'install.sh'), ...from === c.work ? ['https://papers.test'] : [])
     assert.deepEqual([r.code, r.err], [0, ''])
     assert.equal(c.git(c.copy, 'config', 'remote.origin.url'), WEB)
     // Git asks gh, and nobody else, also where nothing but the job is.
@@ -134,7 +139,7 @@ test('with gh, as for a private project: its sign-in, which stands only in the c
 test('a project that this Mac may not read: a word about it, and nothing is left behind', () => {
   const c = computer('refused')
   fs.writeFileSync(path.join(c.home, '.gitconfig'), `[url "file:///nowhere/"]\n\tinsteadOf = https://github.com/\n`)
-  const r = c.run(path.join(c.work, 'install.sh')) // not a clone of anything: it takes the address that stands in it
+  const r = c.run(path.join(c.work, 'install.sh'), 'https://papers.test') // not a clone of anything: it takes the address that stands in it
   assert.equal(r.code, 1)
   assert.match(r.err, /https:\/\/github\.com\/Yanwei-Sun\/ai-overleaf\.git cannot be read with the sign-in of this Mac\. Sign in with "gh auth login"/)
   assert.deepEqual([c.copy, c.copy + '.new', c.plist].filter(f => fs.existsSync(f)), [])
