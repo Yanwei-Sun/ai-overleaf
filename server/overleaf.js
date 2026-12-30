@@ -127,6 +127,8 @@ export class Overleaf {
     for (const { p, t, m } of this._all()) if (m.running) { delete m.running; m.error = 'Stopped.'; this._save(p, t) }
     // The program ended while it was getting the files for a question: it goes on without them.
     for (const { p, t, m } of this._all()) if (m.late) { delete m.late; if (this._line(p, m.ai)?.known) this._save(p, t); else { m.state = 'done'; m.error = 'Stopped.'; this._save(p, t) } }
+    // Until 1.10, the answer to a later message left the earlier ones open: they said "Working" for ever.
+    for (const p of this.projects.values()) for (const t of p.threads) for (const m of t.messages.filter(m => m.role === 'user' && m.state === 'done' && !m.other && !m.twin && t.messages.some(a => a.of === m.id && a.session))) if (this._close(t, m).length) this._save(p, t)
     for (const p of this.projects.values()) this._sweep(p)
     setImmediate(() => { for (const p of this.projects.values()) this._ring(p) }) // what a thread of Codex has not got yet
   }
@@ -950,9 +952,19 @@ export class Overleaf {
     if (said || changes.length) this._put(p, t, m, { name, model, ...this._changes(p, t, m, said, changes), session: true })
     if (!m.other) m.state = done ? 'done' : 'working'
     m.sign = Date.now()
+    const earlier = done && !m.other && !m.twin ? this._close(t, m) : []
     if (done) delete m.doing; else if (doing) m.doing = short(doing, 200)
     this._save(p, t)
-    return { state: m.state, ...(m.other ? { other: true } : {}), ...(changes.length ? { changes: changes.length } : {}) }
+    return { state: m.state, ...(m.other ? { other: true } : {}), ...(changes.length ? { changes: changes.length } : {}), ...(earlier.length ? { earlier } : {}) }
+  }
+
+  // He often writes a second message before the first is answered, and whoever has both answers below the second. That closes
+  // the earlier ones of this conversation too. What this AI has not got yet stays open, and so does what is for another one.
+  // An earlier one can still get an answer of its own.
+  _close (t, m) {
+    const both = t.messages.slice(0, t.messages.indexOf(m)).filter(x => x.role === 'user' && ['given', 'working'].includes(x.state) && (x.ai || MAIN) === (m.ai || MAIN) && !x.running && !x.late && !x.twin)
+    for (const x of both) { x.state = 'done'; delete x.doing }
+    return both.map(x => x.id)
   }
 
   // The answer stands below its question; another one takes the place of the first, unless he has taken new words of that.

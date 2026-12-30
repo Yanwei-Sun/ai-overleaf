@@ -69,7 +69,7 @@ for (const start = Date.now(); ;) {
   try {
     if (o.overleaf) { await call(path.resolve(o.data || DATA), 'agent.offer', { project: id, who: WHO, text, model: o.model ?? model(), ...(o.name ? { name: o.name } : {}), ...(o.direct ? { direct: true } : {}) }, 20000); console.log(o.direct ? 'It goes into the paper as soon as he has it open.' : 'It waits for him in Overleaf.'); break }
     const r = await call(path.resolve(o.data || DATA), 'agent.answer', { id, who: WHO, model: o.model ?? model(), done: o.done !== false, ...(o.doing ? { doing: o.doing } : {}), ...(o.name ? { name: o.name } : {}), ...(text.trim() ? { text } : {}) }, 20000)
-    console.log((o.done === false ? 'He sees that you work on it.' : 'He has the answer.') + (r.other ? ' He had asked another AI in the meantime.' : ''))
+    console.log((o.done === false ? 'He sees that you work on it.' : 'He has the answer.') + (r.other ? ' He had asked another AI in the meantime.' : '') + (r.earlier ? ` It also closes what he wrote before in this conversation (${r.earlier.join(', ')}). If that needs an answer of its own, send it too.` : ''))
     break
   } catch (e) {
     if (e.told) fail(e.message)

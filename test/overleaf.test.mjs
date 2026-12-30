@@ -343,6 +343,45 @@ test('a question waits when the session is away, also over a crash; he can ask a
   await f.stop()
 })
 
+test('two messages, one after the other: the answer to the second closes the first too, but not what the session has not got', async () => {
+  const f = await desk('overleaf two')
+  const l = await listening(f)
+  const states = async thread => (await f.thread(thread)).messages.filter(m => m.role === 'user').map(m => m.state)
+  const one = await f.send('remove this')
+  await wait(() => ids(l).length === 1, 'the first is there')
+  await say(f.s.data, [one.id, '--working', 'Removing it'])
+  const two = await f.send('but really remove it', { thread: one.thread })
+  await wait(() => ids(l).length === 2, 'the second is there')
+  assert.deepEqual(await states(one.thread), ['working', 'given'])
+  const r = await say(f.s.data, [two.id, 'Removed.'])
+  assert.equal(r.out, `He has the answer. It also closes what he wrote before in this conversation (${one.id}). If that needs an answer of its own, send it too.\n`)
+  assert.deepEqual(await states(one.thread), ['done', 'done'])
+  assert.equal((await f.thread(one.thread)).messages[0].doing, undefined)
+  // An answer of its own can still come, and it stands below its question.
+  assert.deepEqual(await say(f.s.data, [one.id, 'The first one, too.']), { code: 0, out: 'He has the answer.\n', err: '' })
+  assert.deepEqual((await f.thread(one.thread)).messages.map(m => m.text), ['remove this', 'The first one, too.', 'but really remove it', 'Removed.'])
+  // Another conversation is another matter.
+  const other = await f.send('explain this')
+  await wait(() => ids(l).length === 3, 'the third is there')
+  const three = await f.send('and this', { thread: one.thread })
+  await wait(() => ids(l).length === 4, 'the fourth is there')
+  assert.equal((await say(f.s.data, [three.id, 'Yes.'])).out, 'He has the answer.\n')
+  assert.deepEqual(await states(other.thread), ['given'])
+  await l.kill()
+
+  // As it was until 1.10: the first says "Working" for ever. It is closed when the program starts; what waits really stays open.
+  await wait(async () => (await f.thread(other.thread)).messages[0].state === 'given', 'saved')
+  await f.s.stop('SIGKILL')
+  const file = path.join(f.s.data, 'overleaf', P.id + '.json')
+  const d = JSON.parse(fs.readFileSync(file, 'utf8'))
+  Object.assign(d.threads.find(t => t.id === one.thread).messages[0], { state: 'working', doing: 'Removing it' })
+  fs.writeFileSync(file, JSON.stringify(d))
+  await f.again()
+  assert.deepEqual(await states(one.thread), ['done', 'done', 'done'])
+  assert.deepEqual(await states(other.thread), ['given'])
+  await f.stop()
+})
+
 test('the key of the extension opens the questions and nothing else', async () => {
   const f = await desk('overleaf key')
   const page = await f.raw('/ask')
