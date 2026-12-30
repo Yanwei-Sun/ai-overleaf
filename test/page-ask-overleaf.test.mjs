@@ -331,6 +331,7 @@ test('words of the PDF, a formula in the answer, a further question, and an answ
     const { id, block } = await h.asked(1)
     assert.match(block, /at: "main\.tex"\n/)
     assert.match(block, /selected in the PDF or on the screen:\n> The roasted apple is/)
+    assert.match(block, /context in the PDF \(selected between « »\):\n> .*Farmers price each task.*«The roasted apple is/)
     assert.match((await h.say([id], '=== selected\nx')).err, /selected nothing in the source/)
     // He closes the box and goes on; the button in the corner says when there is an answer.
     await h.p.keyboard.press('Escape')
@@ -362,6 +363,42 @@ test('words of the PDF, a formula in the answer, a further question, and an answ
     await h.click('Back')
     await h.box(() => document.querySelector('.item .ib').click())
     await until(() => h.box(() => !document.querySelector('.item')), 'deleted')
+    await h.p.keyboard.press('Escape')
+    await until(async () => !(await h.shown()), 'closed before textLayer pick')
+    await pause(150)
+    // Real PDF.js textLayer structure: backward mid-word selection ("e quiet") keeps page number and context.
+    await h.p.evaluate(() => {
+      const p = document.createElement('div')
+      p.className = 'page'
+      p.dataset.pageNumber = '7'
+      p.innerHTML = '<div class="textLayer"><span>The mountain trail winds past tall pines and</span><span id="tl2">the quiet meadow opens by sunrise.</span></div>'
+      document.querySelector('#pdf').append(p)
+      p.scrollIntoView()
+      const n = p.querySelector('#tl2').firstChild
+      const s = getSelection()
+      s.removeAllRanges()
+      s.setBaseAndExtent(n, 9, n, 2) // backward drag selecting "e quiet"
+    })
+    await until(async () => !!(await h.button('beside')), 'beside button on backward mid-word PDF pick')
+    await h.press('beside')
+    await until(h.shown, 'box for pdf textLayer pick')
+    await h.p.keyboard.type('replace this')
+    await h.p.keyboard.press('Enter')
+    const three = await h.asked(3)
+    assert.match(three.block, /PDF page: 7\n/)
+    assert.match(three.block, /selected in the PDF or on the screen:\n> e quiet\n/)
+    assert.match(three.block, /context in the PDF \(selected between « »\):\n> The mountain trail winds past tall pines and th«e quiet» meadow opens by sunrise\.\n/)
+    // Two-character selection in the PDF also triggers Ask AI cleanly.
+    await h.p.keyboard.press('Escape')
+    await until(async () => !(await h.shown()), 'closed before 2-char pick')
+    await pause(150)
+    await h.p.evaluate(() => {
+      const n = document.querySelector('#tl2').firstChild
+      const s = getSelection()
+      s.removeAllRanges()
+      s.setBaseAndExtent(n, 23, n, 25) // "by"
+    })
+    await until(async () => !!(await h.button('beside')), 'beside button on 2-char PDF pick')
   })
 })
 

@@ -1318,3 +1318,68 @@ test('a thread of Codex has the name that it has in his app, and is opened there
   assert.equal(opened(), `-g codex://threads/${T}\n`)
   await f.stop()
 })
+
+test('a short PDF selection keeps page, surrounding context, and likely source location (only when unique)', async () => {
+  const base = path.join(os.tmpdir(), 'll-pdf-ctx-' + process.pid) + '/'
+  fs.rmSync(base, { recursive: true, force: true })
+  const work = base + 'work'
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', ...a], { cwd: work, encoding: 'utf8' })
+  const put = (files, text) => { for (const [n, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(work, n)), { recursive: true }); fs.writeFileSync(path.join(work, n), t) } git('add', '-A'); git('commit', '-qm', text); git('push', '-qf', base + P.id, 'HEAD:master') }
+  fs.mkdirSync(work, { recursive: true })
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'master', base + P.id])
+  git('init', '-q', '-b', 'master')
+  put({
+    'v1/main.tex': 'Opening line.\n',
+    'v1/sections/trail.tex': 'First line.\nThe mountain trail winds past tall pines and \\new{the quiet meadow} opens by sunrise.\nRepeated phrase alpha beta gamma delta epsilon.\n',
+    'v1/sections/other.tex': 'Repeated phrase alpha beta gamma delta epsilon.\n',
+    'v2/sections/trail.tex': 'First line.\nThe mountain trail winds past tall pines and \\new{the quiet meadow} opens by sunrise.\n'
+  }, 'one')
+  const f = await desk('overleaf pdf ctx', { more: { LATEX_LIVE_OVERLEAF_GIT: base, LATEX_LIVE_OVERLEAF_YOUNG: '0' } })
+  const l = await listening(f)
+  await f.ask('opened')
+  await wait(() => fs.existsSync(path.join(f.s.data, 'overleaf', P.id, 'v1/sections/trail.tex')), 'paper fetched')
+  assert.equal(projects(f.s.data, ['--twins', P.id, 'v1', 'v2']).code, 0)
+  // Mid-word short PDF selection ("e quiet") while another file (v1/main.tex) is open in editor.
+  const { thread, id } = await f.send('tighten this phrase', {
+    where: 'page',
+    file: { id: 'f1', name: 'main.tex', path: 'v1/main.tex' },
+    line: null,
+    at: null,
+    whole: 'Opening line.\n',
+    selection: 'e quiet',
+    page: 7,
+    near: { before: 'The mountain trail winds past tall pines and th', after: ' meadow opens by sunrise.' }
+  })
+  await wait(() => ids(l).length === 1, 'first PDF question')
+  assert.match(l.out, /PDF page: 7\n/)
+  assert.match(l.out, /probably: "v1\/sections\/trail\.tex", line 2\n/)
+  assert.match(l.out, /selected in the PDF or on the screen:\n> e quiet\n/)
+  assert.match(l.out, /context in the PDF \(selected between « »\):\n> The mountain trail winds past tall pines and th«e quiet» meadow opens by sunrise\.\n/)
+  // Follow-up in the same PDF thread preserves page, near context, and likely source location.
+  await say(f.s.data, [id, 'Looks fine.'])
+  await f.send('are you sure?', { thread, file: { id: 'f1', name: 'main.tex', path: 'v1/main.tex' }, whole: 'Opening line.\n' })
+  await wait(() => ids(l).length === 2, 'follow-up PDF question')
+  const secondBlock = l.out.slice(l.out.lastIndexOf('LaTeX Live overleaf message'))
+  assert.match(secondBlock, /PDF page: 7\n/)
+  assert.match(secondBlock, /probably: "v1\/sections\/trail\.tex", line 2\n/)
+  assert.match(secondBlock, /context in the PDF \(selected between « »\):\n> The mountain trail winds past tall pines and th«e quiet» meadow opens by sunrise\.\n/)
+  // Ambiguous phrase appearing identically in two files reports no false "probably:" line.
+  await f.send('check this', {
+    where: 'page',
+    file: { id: 'f1', name: 'main.tex', path: 'v1/main.tex' },
+    line: null,
+    at: null,
+    whole: 'Opening line.\n',
+    selection: 'beta gamma',
+    page: 9,
+    near: { before: 'Repeated phrase alpha ', after: ' delta epsilon.' }
+  })
+  await wait(() => ids(l).length === 3, 'ambiguous PDF question')
+  const thirdBlock = l.out.slice(l.out.lastIndexOf('LaTeX Live overleaf message'))
+  assert.match(thirdBlock, /PDF page: 9\n/)
+  assert.doesNotMatch(thirdBlock, /probably:/)
+  assert.match(thirdBlock, /context in the PDF \(selected between « »\):\n> Repeated phrase alpha «beta gamma» delta epsilon\.\n/)
+  l.kill()
+  fs.rmSync(base, { recursive: true, force: true })
+  await f.stop()
+})

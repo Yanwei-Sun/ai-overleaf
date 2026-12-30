@@ -357,7 +357,7 @@ async function back (t, m) {
   unsay(m.text)
   const now = draft
   if (m.back) { if (m.to === m.key) { context = m.c; view = { at: 'new' } }; draw(); focusField(); again(); post(); return }
-  if (t.messages.length === 1) { context = m.file ? { where: m.where, file: m.file, line: m.line, selection: m.selection, at: m.at } : null; view = { at: 'new' } }
+  if (t.messages.length === 1) { context = m.file || m.where === 'page' ? { where: m.where, file: m.file, line: m.line, selection: m.selection, at: m.at, ...(m.page ? { page: m.page } : {}), ...(m.near ? { near: m.near } : {}) } : null; view = { at: 'new' } }
   draw()
   focusField()
   await surely('back', { id: m.id }).catch(e => { if (draft === now) draft = was; wrong = e.message; view = { at: 'thread', id: t.id }; keep(); draw() })
@@ -514,7 +514,7 @@ async function sheet (file, auto, far = () => {}) {
       const t = await there('open', { file })
       const { id } = t.file
       return { t, opened: true, aside: true, read: async () => { const t = await there('text'); return t.file.id === id ? t : there('open', { file }) }, change: o => there('change', { ...o, quiet: true }), saved: () => there('saved') }
-    } catch (e) { if (auto) throw Object.assign(e, { elsewhere: true }) }
+    } catch (e) { if (auto) throw Object.assign(e, { elsewhere: /second page did not come/i.test(e.message) }) }
   }
   if (auto && !is) throw Object.assign(new Error('Another file is open.'), { elsewhere: true })
   const t = is ? own : await paper('open', { file })

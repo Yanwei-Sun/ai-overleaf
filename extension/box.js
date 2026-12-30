@@ -261,7 +261,7 @@
   }
   function drop (s) { clearTimeout(s.timer); s.frame.remove(); if (second === s) second = null }
   async function aside (what, args) {
-    if (!second && Date.now() - never < 6e5) throw new Error('The second page did not come.')
+    if (!second && Date.now() - never < 6e4) throw new Error('The second page did not come.')
     const s = second ||= bring(args.file)
     clearTimeout(s.timer)
     s.busy++
@@ -296,20 +296,83 @@
   const later = (ms = 140) => { clearTimeout(timer); timer = setTimeout(look, ms) }
   const inside = () => document.activeElement === host // he writes or presses something in the box
 
+  /** Text around a page/PDF selection (within its textLayer/page, falling back to adjacent rendered PDF pages). */
+  function around (range) {
+    const el = n => n && (n.nodeType === 1 ? n : n.parentElement)
+    const at = el(range.startContainer)
+    const both = el(range.commonAncestorContainer)
+    const pageEl = at?.closest?.('[data-page-number]') || both?.closest?.('[data-page-number]')
+    const page = Number(pageEl?.dataset?.pageNumber) || null
+    const scope = at?.closest?.('.textLayer') || pageEl?.querySelector?.('.textLayer') || pageEl || at?.closest?.('.page, .log-entry, .logs-pane, [role="log"], #pdf') || both
+    if (!scope) return { page, near: null }
+    const skip = n => !!n.parentElement?.closest?.('script, style, .endOfContent')
+    const join = parts => parts.reduce((acc, s) => {
+      if (!s) return acc
+      if (!acc) return s
+      const need = !/\s$/.test(acc) && !/^\s/.test(s) && !/^[,.;:!?)\]]/.test(s) && !/[(\[-]$/.test(acc)
+      return acc + (need ? ' ' : '') + s
+    }, '').replace(/\s+/g, ' ')
+    const textOf = root => {
+      if (!root) return ''
+      const out = []
+      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      for (let n; (n = w.nextNode());) if (n.data && !skip(n)) out.push(n.data)
+      return join(out).trim()
+    }
+    const pre = []
+    const post = []
+    const w = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+    for (let n; (n = w.nextNode());) {
+      if (!n.data || skip(n)) continue
+      if (n === range.startContainer && n === range.endContainer) { pre.push(n.data.slice(0, range.startOffset)); post.push(n.data.slice(range.endOffset)) }
+      else if (n === range.startContainer) pre.push(n.data.slice(0, range.startOffset))
+      else if (n === range.endContainer) post.push(n.data.slice(range.endOffset))
+      else {
+        const c0 = range.comparePoint(n, 0)
+        const c1 = range.comparePoint(n, n.length)
+        if (c1 < 0 || (c0 < 0 && c1 === 0)) pre.push(n.data)
+        else if (c0 > 0 || (c0 === 0 && c1 > 0)) post.push(n.data)
+      }
+    }
+    let before = join(pre).replace(/^\s+/, '')
+    let after = join(post).replace(/\s+$/, '')
+    const splitStart = range.startContainer.nodeType === 3 && range.startOffset > 0 && range.startOffset < range.startContainer.data.length
+    const splitEnd = range.endContainer.nodeType === 3 && range.endOffset > 0 && range.endOffset < range.endContainer.data.length
+    if (before && !splitStart && !/\s$/.test(before) && !/[(\[-]$/.test(before)) before += ' '
+    if (after && !splitEnd && !/^\s/.test(after) && !/^[,.;:!?)\]]/.test(after)) after = ' ' + after
+    if (pageEl && page) {
+      if (before.length < 80) {
+        const prev = textOf(document.querySelector(`[data-page-number="${page - 1}"] .textLayer`))
+        if (prev) before = before ? `${prev} ${before}` : `${prev} `
+      }
+      if (after.length < 80) {
+        const next = textOf(document.querySelector(`[data-page-number="${page + 1}"] .textLayer`))
+        if (next) after = after ? `${after} ${next}` : ` ${next}`
+      }
+    }
+    if (before.length > 220) before = before.slice(-220).replace(/^\S+\s+/, '')
+    if (after.length > 220) after = after.slice(0, 220).replace(/\s+\S+$/, '')
+    return { page, near: before || after ? { before, after } : null }
+  }
+
   /** What is selected: in the source, or anywhere else on the page (the PDF, the log), and where on the screen it is. */
   async function pick () {
     const s = getSelection()
-    const at = s?.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)
-    if (!at || s.isCollapsed) return null
+    if (!s || s.isCollapsed || !s.rangeCount) return null
+    const range = s.getRangeAt(0)
+    const el = n => n && (n.nodeType === 1 ? n : n.parentElement)
+    const at = el(range.startContainer) || el(s.anchorNode)
+    if (!at) return null
     if (at.closest('.cm-editor')) {
       try { const x = await paper('selection'); if (x.text.trim().length > 1) return { where: 'source', start: x.start, end: x.end, box: x.box } } catch { blind = !await paper('ready').catch(() => false) }
     }
     if ((!blind && at.closest('.cm-editor .cm-content[contenteditable=true]')) || at.closest('input, textarea')) return null
     const text = s.toString().trim()
-    const r = [...s.getRangeAt(0).getClientRects()].filter(r => r.width > 1)
-    if (text.length < 3 || !r.length) return null
+    const r = [...range.getClientRects()].filter(r => r.width > 1)
+    if (text.length < 2 || !r.length) return null
     const box = x => ({ left: x.left, right: x.right, top: x.top, bottom: x.bottom })
-    return { where: 'page', selection: text, start: box(r[0]), end: { ...box(r.at(-1)), left: r.at(-1).right } }
+    const { page, near } = around(range)
+    return { where: 'page', selection: text, ...(page ? { page } : {}), ...(near ? { near } : {}), start: box(r[0]), end: { ...box(r.at(-1)), left: r.at(-1).right } }
   }
 
   async function look () {

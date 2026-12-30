@@ -391,7 +391,7 @@ export class Overleaf {
    * words are in the file) or 'page' (in the PDF or elsewhere on the screen). whole: the text of the file that he has open.
    * thread: a further question in this conversation, about the same words as they are now. ai: the one that stood in the box.
    */
-  send ({ project, thread, key, text, file, line, selection = '', at = null, where = 'source', whole, quick = false, ai } = {}) {
+  send ({ project, thread, key, text, file, line, selection = '', at = null, where = 'source', whole, page = null, near = null, quick = false, ai } = {}) {
     const p = this._project(project)
     text = String(text ?? '').trim()
     if (!text) throw new Error('The question is empty.')
@@ -407,7 +407,13 @@ export class Overleaf {
     const f = file?.id ? { id: short(file.id, 40), name: short(file.name, 200), path: String(file.path || file.name || '').replace(/^\/+/, '').slice(0, 500) } : null
     whole = f && typeof whole === 'string' && whole.length < 5e6 ? whole : null
     if (whole !== null) { if (file.guess) f.path = this._path(p, f.path, whole); this._keep(p, f.path, whole) }
-    const about = t ? this._about(p, t, f, whole) : { where: where === 'page' ? 'page' : 'source', file: f, line: Number(line) || null, selection: String(selection), at: Number.isInteger(at) ? at : null, whole }
+    const pg = Number.isInteger(Number(page)) && Number(page) > 0 && Number(page) < 100000 ? Number(page) : null
+    const nr = where === 'page' && near && typeof near === 'object' ? (() => {
+      const before = typeof near.before === 'string' ? near.before.slice(-300) : ''
+      const after = typeof near.after === 'string' ? near.after.slice(0, 300) : ''
+      return before || after ? { before, after } : null
+    })() : null
+    const about = t ? this._about(p, t, f, whole) : { where: where === 'page' ? 'page' : 'source', file: f, line: Number(line) || null, selection: String(selection), at: Number.isInteger(at) ? at : null, whole, page: pg, near: nr }
     const m = { role: 'user', id: newId('m'), ...(key ? { key: short(key, 40) } : {}), text, t: Date.now(), state: 'sent', ...(quick ? { quick: true } : {}), ...this._place(p, about) }
     this._for(m, ais(this.app).some(a => a.id === ai) ? ai : this._agent(p).ai)
     if (!t) { t = { id: newId('t'), t: m.t, read: m.t, messages: [] }; p.threads.push(t) }
@@ -435,7 +441,7 @@ export class Overleaf {
 
   // The words of a question with what stands around them, and the text in which they stand there. words: the same without
   // the marks of the AI's colour, if there are some, for whoever answers.
-  _place (p, { where, file, line, selection, at, whole }) {
+  _place (p, { where, file, line, selection, at, whole, page = null, near = null }) {
     const there = where === 'source' && whole !== null && at !== null && whole.startsWith(selection, at)
     let words = selection
     const on = file ? this._paint(p, file.path).on : this._color(p).names
@@ -445,7 +451,8 @@ export class Overleaf {
     }
     return {
       where, file, line, selection, ...(words === selection ? {} : { words }), at: there ? at : null, base: there ? this._then(p, whole) : null,
-      before: there ? whole.slice(Math.max(0, at - AROUND), at) : '', after: there ? whole.slice(at + selection.length, at + selection.length + AROUND) : ''
+      before: there ? whole.slice(Math.max(0, at - AROUND), at) : '', after: there ? whole.slice(at + selection.length, at + selection.length + AROUND) : '',
+      ...(where === 'page' && page ? { page } : {}), ...(where === 'page' && near ? { near } : {})
     }
   }
 
@@ -463,7 +470,7 @@ export class Overleaf {
     if (!q) return { where: 'page', file, line: null, selection: '', at: null, whole: null }
     const { where, line } = q
     const { selection, at, was } = this._words(p, t, q)
-    if (where === 'page' || !q.file) return { where, file: file || q.file, line, selection, at: null, whole: null }
+    if (where === 'page' || !q.file) return { where, file: file || q.file, line, selection, at: null, whole: null, page: q.page || null, near: q.near || null }
     if (whole !== null && was !== null && at !== null && file?.id === q.file.id) {
       const { on } = this._paint(p, file.path)
       const [then, now] = [bare(was, on), bare(whole, on)] // the colour of the AI's words can have come or gone since
@@ -798,15 +805,97 @@ export class Overleaf {
 
   // ---- the session that listens (Line) ---------------------------------------------------------------------------------------
 
+  // Best-effort .tex location for a PDF selection: only reported when a unique strong match exists in our copy.
+  _locate (p, m) {
+    if (m.where !== 'page' || !p.files) return null
+    const preRaw = m.near?.before || ''
+    const selRaw = m.words ?? m.selection ?? ''
+    const postRaw = m.near?.after || ''
+    const full = `${preRaw}${selRaw}${postRaw}`.replace(/-\s+/g, '')
+    const toks = s => (s.toLowerCase().match(/[a-z]{2,}/g) || [])
+    const allFull = toks(full)
+    if (allFull.length < 4) return null
+    const preLen = toks(preRaw.replace(/-\s+/g, '')).length
+    const selLen = Math.max(1, toks(selRaw.replace(/-\s+/g, '')).length)
+    const winStart = Math.max(0, preLen - 10)
+    const winEnd = Math.min(allFull.length, preLen + selLen + 10)
+    const all = allFull.slice(winStart, winEnd)
+    const anchor = preLen - winStart
+    if (all.length < 4) return null
+    // Build compact contiguous n-grams (length 4..6) covering the selection (or adjacent to it when selection is math/short).
+    const need = Math.min(6, all.length)
+    const grams = []
+    for (let start = Math.max(0, anchor - need + 1); start <= Math.min(anchor, all.length - need); start++) {
+      grams.push({ seq: all.slice(start, start + need), off: anchor - start })
+    }
+    if (!grams.length) grams.push({ seq: all.slice(0, need), off: 0 })
+    const dir = this._folder(p)
+    let list
+    try { list = fs.readdirSync(dir, { recursive: true }).map(slash).filter(f => /\.tex$/i.test(f) && !/^\.git(\/|$)/.test(f) && !foreign(f)) } catch { return null }
+    // If twins are set and an open file belongs to one twin folder, search that version first so twins do not tie.
+    const twin = (p.twins || []).flat().find(d => m.file?.path?.startsWith(d))
+    const scoped = twin ? list.filter(f => f.startsWith(twin)) : list
+    const strip = tex => {
+      // Preserve line count so matched token index maps back to exact 1-based line number.
+      const keepLines = s => s.replace(/[^\n]/g, ' ')
+      let s = tex.replace(/\\begin\{revold\}[\s\S]*?\\end\{revold\}/g, keepLines)
+      s = s.replace(/(^|[^\\])%[^\n]*/g, (_, a) => a)
+      s = s.replace(/\\old\{[^{}]*\}/g, keepLines)
+      s = s.replace(/\\(?:cite\w*|label|ref|cref|Cref|eqref|pageref|input|include)\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g, keepLines)
+      s = s.replace(/\\[a-zA-Z@]+\*?/g, ' ')
+      return s
+    }
+    const hits = []
+    for (const f of scoped) {
+      const text = this._text(p, f)
+      if (!text) continue
+      const clean = strip(text)
+      const words = []
+      const lines = []
+      let ln = 1
+      for (const x of clean.matchAll(/[a-zA-Z]{2,}|\n/g)) {
+        if (x[0] === '\n') { ln++; continue }
+        words.push(x[0].toLowerCase())
+        lines.push(ln)
+      }
+      if (words.length < need) continue
+      for (let i = 0; i <= words.length - need; i++) {
+        for (const g of grams) {
+          let ok = true
+          for (let j = 0; j < need; j++) if (words[i + j] !== g.seq[j]) { ok = false; break }
+          if (!ok) continue
+          // Score how many surrounding tokens of `all` also match nearby.
+          let score = need
+          const base = i - (anchor - g.off)
+          for (let k = 0; k < all.length; k++) if (base + k >= 0 && base + k < words.length && words[base + k] === all[k]) score++
+          const atLine = lines[Math.min(words.length - 1, Math.max(0, i + g.off))]
+          const prevHit = hits.find(h => h.file === f && Math.abs(h.line - atLine) <= 2)
+          if (prevHit) { if (score > prevHit.score) { prevHit.score = score; prevHit.line = atLine } }
+          else hits.push({ file: f, line: atLine, score })
+          break
+        }
+      }
+    }
+    if (!hits.length) return null
+    hits.sort((a, b) => b.score - a.score)
+    if (hits.length === 1 || hits[0].score > hits[1].score + 2) return { file: hits[0].file, line: hits[0].line }
+    return null
+  }
+
   waiting (all = false, mine = () => true) {
     const root = p => `Overleaf, project ${p.id}`
     const change = (p, m) => { const { c } = this._change(p, m.twin) || {}; const { names } = this._color(p); return c && { from: `LaTeX Live itself, not from ${this.app.settings.name}`, selection: plain(c.old, names) || null, new: plain(c.new, names) } }
     return [
-      ...this._all().filter(({ p, m }) => mine(p, m.ai) && !m.late && isOpen(m) && (all || m.state === 'sent')).map(({ p, t, m }) => ({
-        id: m.id, t: m.t, kind: 'overleaf', ...(m.state === 'sent' ? {} : { again: true }), project: { id: p.id, name: p.name, root: root(p) }, from: this.app.settings.name, text: m.text,
-        file: m.file?.path ?? null, line: m.line, selection: (m.words ?? m.selection) || null, where: m.where, copy: m.file && this._text(p, m.file.path) !== null ? path.join(this.dir, p.id, m.file.path) : null, folder: p.files ? path.join(this.dir, p.id) : null, thread: this._said(t, m),
-        ...(m.twin ? change(p, m) : this._side(p, m))
-      })),
+      ...this._all().filter(({ p, m }) => mine(p, m.ai) && !m.late && isOpen(m) && (all || m.state === 'sent')).map(({ p, t, m }) => {
+        const guess = m.where === 'page' && !m.twin ? this._locate(p, m) : null
+        return {
+          id: m.id, t: m.t, kind: 'overleaf', ...(m.state === 'sent' ? {} : { again: true }), project: { id: p.id, name: p.name, root: root(p) }, from: this.app.settings.name, text: m.text,
+          file: m.file?.path ?? null, line: m.line, selection: (m.words ?? m.selection) || null, where: m.where,
+          ...(m.page ? { page: m.page } : {}), ...(m.near ? { near: m.near } : {}), ...(guess ? { guess } : {}),
+          copy: m.file && this._text(p, m.file.path) !== null ? path.join(this.dir, p.id, m.file.path) : null, folder: p.files ? path.join(this.dir, p.id) : null, thread: this._said(t, m),
+          ...(m.twin ? change(p, m) : this._side(p, m))
+        }
+      }),
       ...[...this.projects.values()].flatMap(p => p.notes.filter(n => mine(p, n.ai)).map(n => ({ ...n, kind: 'gone', project: { id: p.id, name: p.name, root: root(p) } })))
     ]
   }
@@ -1070,8 +1159,11 @@ export class Overleaf {
     const after = here ? whole.text.slice(i + passage.length, i + passage.length + 2500) : m.after
     const notes = (() => { try { return fs.readFileSync(path.join(this.dir, p.id + '.md'), 'utf8').trim() } catch { return '' } })()
     const k = crypto.randomBytes(4).toString('hex') // no text of the paper can close a tag with this in its name
+    const guess = m.where === 'page' ? this._locate(p, m) : null
+    const pageHint = (m.page ? `PDF page: ${m.page}\n` : '') + (guess ? `Likely source location: ${guess.file}, line ${guess.line}\n` : '')
+    const nearHint = m.near?.before || m.near?.after ? `Context around the selection in the PDF (selected between « »):\n<context-${k}>\n${m.near.before || ''}«${passage}»${m.near.after || ''}\n</context-${k}>\n\n` : ''
     const prompt = (notes ? `About this paper:\n<notes>\n${notes}\n</notes>\n\n` : '') + (m.file ? `File: ${m.file.path}${m.line ? `, line ${m.line}` : ''}\n\n` : '') + (m.where === 'page'
-      ? `The user selected these words in the PDF or on the screen, not in the file:\n<passage-${k}>\n${passage}\n</passage-${k}>\n\n`
+      ? `${pageHint}${pageHint ? '\n' : ''}The user selected these words in the PDF or on the screen, not in the file:\n<passage-${k}>\n${passage}\n</passage-${k}>\n\n${nearHint}`
       : `Text before the passage:\n<before-${k}>\n${before}\n</before-${k}>\n\n${m.selection ? `The selected passage:\n<passage-${k}>\n${passage}\n</passage-${k}>\n\n` : 'Nothing is selected. New text below "=== selected" is inserted at the cursor, between "before" and "after".\n\n'}Text after the passage:\n<after-${k}>\n${after}\n</after-${k}>\n\n`) +
       (said ? `The conversation so far:\n<conversation-${k}>\n${said}\n</conversation-${k}>\n\n` : '') + beside(this._side(p, m).twin) + `Request: ${m.text}\n`
     const ai = ais(this.app).find(a => a.id === (m.ai || MAIN)) || ais(this.app)[0]
