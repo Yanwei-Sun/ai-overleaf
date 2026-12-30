@@ -635,21 +635,29 @@ export class Overleaf {
    * not go in by themselves, and wait for his click now. old, at, whole: they went in place of words that somebody had
    * written there since; these come back when he takes the new ones out. ai: they have the colour of the AI's words there
    * (true), or none (false). An older page does not say it. lost: the other version of the paper has other words there by now;
-   * if a session can do it, this change is over, and he does not see it any more.
+   * if a session can do it, this change is over, and he does not see it any more. why: why it was held; the session hears it.
    */
-  used ({ project, change, on = true, error, hold, lost, old, at, whole, ai } = {}) {
+  used ({ project, change, on = true, error, hold, why, lost, old, at, whole, ai } = {}) {
     const p = this._project(project)
     const x = this._change(p, change)
     if (!x) return null
     const { t, m, c } = x
     delete c.auto
+    delete c.held
     this.claims.delete(c.id)
+    const ai0 = (t.messages.find(x => x.id === m.of) || m).ai || MAIN
+    p.notes = p.notes.filter(n => n.why !== 'waits' || n.change !== c.id)
+    const waits = !!hold && !error && !c.used
+    if (waits) {
+      c.held = true
+      if (why && !lost && m.name !== 'New AI') p.notes.push(this._for({ id: newId('n'), t: Date.now(), of: m.of || m.id, why: 'waits', change: c.id, file: c.file.path, text: short(why, 300) }, ai0))
+    }
     const first = lost && c.twin ? this._change(p, c.twin)?.c : null
     if (first) {
       first.alone = c.file.path
       if (!first.used || this._other(p, t, m, first)) m.changes = m.changes.filter(x => x !== c); else delete first.alone
     }
-    if (error) { if (!p.notes.some(n => n.change === c.id)) p.notes.push(this._for({ id: newId('n'), t: Date.now(), of: m.of || m.id, why: 'failed', change: c.id, text: short(error, 300) }, (t.messages.find(x => x.id === m.of) || m).ai || MAIN)) } else if (!hold) {
+    if (error) { if (!p.notes.some(n => n.change === c.id)) p.notes.push(this._for({ id: newId('n'), t: Date.now(), of: m.of || m.id, why: 'failed', change: c.id, text: short(error, 300) }, ai0)) } else if (!hold) {
       if (on && typeof whole === 'string' && typeof old === 'string' && whole.startsWith(old, at)) Object.assign(c, { old, at, base: this._then(p, whole) })
       c.used = on ? Date.now() : null
       // Until he has kept them he has not checked them.
@@ -660,8 +668,8 @@ export class Overleaf {
       this._copy(p, c.file.path, (text, paint) => { const x = where(c, this._was(p, c.base), text, !on, paint); return x.from !== undefined && x.other === undefined ? apply(text, enter(text, [{ c, x }], { back: !on, on: (!on || !!ai) && paint })) : null })
     }
     this._save(p, t)
-    if (error) this._ring(p)
-    return { used: c.used, kept: c.kept, ai: c.ai, auto: c.auto, old: c.old, at: c.at, base: c.base }
+    if (error || waits) this._ring(p)
+    return { used: c.used, kept: c.kept, ai: c.ai, auto: c.auto, held: c.held, old: c.old, at: c.at, base: c.base }
   }
 
   /** He has checked these new words: they stay, and their colour is gone in the paper. */

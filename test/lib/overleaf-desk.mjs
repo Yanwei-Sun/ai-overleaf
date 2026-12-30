@@ -108,12 +108,12 @@ export const installed = async h => (await worker(h)).evaluate(() => chrome.runt
  * GitHub, which has no key in it. first: done with every new window before it goes to Overleaf. direct: the new words of an answer
  * go into the paper by themselves, as he has it; without it they wait for a click. gpt: he can choose between Opus (the
  * session that listens) and GPT. log: the one line that the program reports in this test. before: the extension that he got
- * earlier, of this version (its files are in this folder), with the program of today. stay: how long the second page is kept (ms).
+ * earlier, of this version (its files are in this folder), with the program of today. stay: how long the second page is kept (ms). come: how long it may take to come (ms).
  * mark: the name of the mark that his new words get. git: the program gets the paper from Overleaf over Git, as it does for his projects; h.commit() is what Overleaf does there after a
  * while: all that stands in the paper now is in it. near: the program is on this computer and Overleaf in the internet, as Chrome
  * sees it: it asks whether the page may reach the program. screen: his Chrome has a window on the screen.
  */
-export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, fresh = true, log = '', before, stay, git = false, mark = 'ai', near = false, screen = false } = {}) {
+export async function desk (name, f, { at = {}, files = FILES, listen = true, scale = 1, times = '90000,180000', width = 1380, height = 860, cut = false, version, manifest = version && { version }, key = true, env = {}, first, direct = false, gpt = false, fresh = true, log = '', before, stay, come, git = false, mark = 'ai', near = false, screen = false } = {}) {
   const dir = path.join(TOOL, 'sandbox', 'test tmp & more', 'ask ' + name)
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
@@ -139,6 +139,7 @@ export async function desk (name, f, { at = {}, files = FILES, listen = true, sc
     const pack = (name, args = [], manifest) => {
       execFileSync(process.execPath, [path.join(TOOL, 'scripts', 'extension.mjs'), '--data', data, '--out', path.join(dir, name + '.zip'), ...args])
       if (stay) fs.appendFileSync(path.join(dir, name, 'config.js'), `ASK.stay = ${stay}\n`)
+      if (come) fs.appendFileSync(path.join(dir, name, 'config.js'), `ASK.come = ${come}\n`)
       if (before) {
         fs.rmSync(path.join(dir, name, 'aside.js'), { force: true })
         fs.cpSync(new URL('ask-' + before, import.meta.url), path.join(dir, name), { recursive: true })

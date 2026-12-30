@@ -151,7 +151,10 @@ test('new words that go in by themselves: one window has them for a while; then 
   const u = await f.ask('used', { change: one.id, ai: true })
   assert.deepEqual([u.used > 0, u.kept, u.ai, u.auto], [true, null, true, undefined])
   assert.equal(copy(), WHOLE.replace('We compare two formats.', 'We compare \\ai{three} formats.'))
-  assert.deepEqual((({ used, auto }) => [used, auto])(await f.ask('used', { change: two.id, hold: true })), [null, undefined])
+  assert.deepEqual((({ used, auto, held }) => [used, auto, held])(await f.ask('used', { change: two.id, hold: true, why: 'The second page did not come.' })), [null, undefined, true])
+  await wait(() => l.out.includes('are not in the paper yet'), 'the session hears that they wait')
+  assert.ok(l.out.includes(`your new words for message ${id} are not in the paper yet, in "main.tex": The second page did not come. They wait for his click.`), l.out)
+  l.out = l.out.replace(/LaTeX Live: your new words[^\n]*\n/g, '')
   assert.deepEqual(await f.ask('claim', { changes: all, page: 'b' }), { mine: [], wait: 0, paint: {} })
   assert.equal((await again).code, 0)
   const better = (await f.thread(thread)).messages[2]

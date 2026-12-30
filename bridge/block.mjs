@@ -40,6 +40,7 @@ const said = x => `${word(x.from)}${x.guest && !/\(guest\)$/.test(x.from) ? ' (g
 export function block (m, files) {
   if (m.why === 'trouble') return `LaTeX Live: the button in Overleaf needs a repair, in ${word(m.project.name)}: ${word(m.text)}\n`
   if (m.why === 'failed') return `LaTeX Live: the new words for message ${m.of} could not go into the paper in Overleaf: ${word(m.text)}\n`
+  if (m.why === 'waits') return `LaTeX Live: your new words for message ${m.of} are not in the paper yet, in "${word(m.file).replace(/"/g, "'")}": ${word(m.text)} They wait for his click. If the words there have changed since, read the file as it is now and answer the message once more.\n`
   if (m.why === 'taken') return `LaTeX Live: another session, "${word(m.text)}", has taken the Overleaf project "${word(m.project.name) || m.project.id}". Its questions do not come here any more.\n`
   if (m.why === 'freed') return `LaTeX Live: the Overleaf project "${word(m.project.name) || m.project.id}" was given back: a new AI answers there now. End this listener, or start it without this project; else it takes it again with its next start.\n`
   if (m.kind === 'gone') return `LaTeX Live: ${m.why === 'other' ? 'another AI has answered' : 'he has taken back'} message ${m.of}. Nothing to do for it.\n`

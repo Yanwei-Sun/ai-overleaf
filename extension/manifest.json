@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ask AI in Overleaf",
-  "version": "1.9",
+  "version": "1.10",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1bCAMkUoU2IfBmaZU1yGb5RoEOPVYFQDXBuiCPSkJmSsYSo9DrhOklcpuwUWQPhW1rTr4Jzbc53atnrnALDSuUkzQlz7I587gItO3QOZfpi4w2eoxMXA4XZ0TTbNzcyaMoWcIUvkJWEX/sAJDXHfoFryHaEOCC1KvcbjLvpPTLk6TeXo+jKMImuLk2/STKzQnRlToGiviDWHE9Aw3S7WSU6UuBDUoNpvUK1a11t/+wsVsfro7R1Q0dMoeCWCKtY/AZMzjpSR+sHjzDjFfAWMCz6ufqn/M7sCesNiOlyegKlafqi996MCw5A11zTqdTKyU6RRK25EsFNLJdRbuXaQgQIDAQAB",
   "description": "Select words in Overleaf and ask your AI about them.",
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },

@@ -3,7 +3,7 @@
 // another address than Overleaf: it cannot look into the paper and gets only what is handed to it here.
 
 (() => {
-  const { server, key: given = null, updates, stay = 240000 } = globalThis.ASK || {} // stay: how long the second page is kept (ms)
+  const { server, key: given = null, updates, stay = 240000, come = 25000 } = globalThis.ASK || {} // stay: how long the second page is kept; come: how long it may take to come (ms)
   if (!server || !document.querySelector('meta[name="ol-project_id"]')) return
   const { version } = globalThis.chrome?.runtime?.getManifest?.() || {} // asked for now: after an update (bg.js) this one cannot ask any more
   // The button from GitHub comes without a key. It gets one when he connects this browser, which keeps it for the next time,
@@ -220,7 +220,7 @@
    * him, which leave his cursor and what he sees as they are (quiet).
    */
   async function work (what, args) {
-    if (args?.aside) { if (['text', 'open', 'change', 'saved', 'files'].includes(what)) return aside(what, args); throw new Error('Unknown.') }
+    if (args?.aside) { if (['ready', 'text', 'open', 'change', 'saved', 'files'].includes(what)) return aside(what, args); throw new Error('Unknown.') }
     if (!['text', 'open', 'change', 'show', 'mark'].includes(what)) throw new Error('Unknown.')
     if (!shown && what !== 'text' && what !== 'mark' && !(what === 'change' && args?.quiet)) throw new Error('The box was closed before this was done.')
     if (what === 'mark') return mark(args)
@@ -239,7 +239,7 @@
   // stays as it is. It is there only while it is needed, and some minutes longer.
   let second = null // { frame, ask, busy, timer }
   let never = 0 // when it did not come: then it is not tried again for a while
-  function bring (file) {
+  function bring (file, long) {
     const frame = document.createElement('iframe')
     Object.assign(frame, { className: 'second', name: `ask-ai-aside ${String(file?.id || '').replace(/\W/g, '')}`, src: `${location.origin}/project/${mine}`, inert: true, tabIndex: -1, ariaHidden: 'true' })
     root.append(frame)
@@ -251,7 +251,7 @@
         const now = frame.contentDocument
         if (now && now !== page) { page = now; ask = way(page) }
         if (ask && await ask('ready', null, 500).catch(() => false)) return ask
-        if (Date.now() - t < (document.hidden ? 55000 : 25000)) continue // out of sight Chrome lets it wait
+        if (Date.now() - t < (document.hidden ? 55000 : long ? 2 * come : come)) continue // out of sight Chrome lets it wait
         if (!document.hidden) never = Date.now()
         drop(s)
         throw new Error('The second page did not come.')
@@ -261,8 +261,9 @@
   }
   function drop (s) { clearTimeout(s.timer); s.frame.remove(); if (second === s) second = null }
   async function aside (what, args) {
-    if (!second && Date.now() - never < 6e4) throw new Error('The second page did not come.')
-    const s = second ||= bring(args.file)
+    // fresh: it is tried again, and nobody waits for it. His click does not wait for a page that has just not come.
+    if (!second && !args.fresh && Date.now() - never < 6e4) throw new Error('The second page did not come.')
+    const s = second ||= bring(args.file, args.fresh)
     clearTimeout(s.timer)
     s.busy++
     try { return await (await s.ask)(what, args) } catch (e) { if (/did not answer/.test(e.message)) drop(s); throw e } finally {

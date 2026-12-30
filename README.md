@@ -4,7 +4,7 @@ Your own AI inside Overleaf: **one specific chat (session)** of Claude Code, Cod
 
 <img src="pictures/ask.png" width="830" alt="1: the same sentence is selected in the LaTeX source, and in the PDF, each time with the button Ask AI beside it. 2: the request is: Say why, in a few words. The new words stand in the source and in the PDF, in blue, and the box shows the change with the buttons Undo and Keep.">
 
-- **Select words in the LaTeX source or in the PDF, press Ask AI, and say what you want.** The AI answers in the box, or makes the change in your paper.
+- **Select words in the LaTeX source or in the PDF, press Ask AI, and say what you want.** The AI answers in the box, or makes the change in your paper, also in a file that is not open. From the PDF it gets the page and the words around your selection.
 - **Write in the same file at the same time.** The AI writes through Overleaf's own editor, the way a co-author does, while you keep typing. Its new words are blue; press **Keep** or **Undo**. When both of you change the same sentence, you see both versions and choose.
 - **One specific chat for each paper.** Connect each Overleaf project to its own Claude Code or Codex session.
 

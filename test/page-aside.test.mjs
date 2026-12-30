@@ -152,6 +152,8 @@ test('he is in another tab: the words go in all the same; two people in the same
   }, { direct: true })
 })
 
+const WAITS = 'Not in the paper yet'
+
 test('the second page does not come: his click opens the file before his eyes, as before', async () => {
   await desk('aside away', async h => {
     h.o.set({ away: 'frame' })
@@ -160,9 +162,39 @@ test('the second page does not come: his click opens the file before his eyes, a
     await comes(h, () => h.o.files()['main.tex'] === new1(MAIN), 'the open file')
     assert.equal(await buttons(h, 'Replace'), 0)
     await until(async () => await buttons(h, 'Replace') === 1, 'the button', 40000)
-    assert.deepEqual([h.o.files()[LEMMA], (await his(h)).epoch, (await second(h)).n], [FILES[LEMMA], 0, 0])
+    assert.ok((await h.seen()).includes(WAITS))
+    assert.deepEqual([h.o.files()[LEMMA], (await his(h)).epoch], [FILES[LEMMA], 0])
+    // It is just looking for the second page once more: his click does not wait for that.
+    await until(() => h.o.said.frames > 1, 'once more', 20000)
+    const t = Date.now()
     await h.click('Replace')
     await comes(h, () => h.o.files()[LEMMA] === new2, 'the other file')
+    assert.ok(Date.now() - t < 6000, `at once, not after ${Date.now() - t} ms`)
     assert.equal((await his(h)).file, LEMMA)
-  }, { direct: true })
+    assert.ok(!(await h.seen()).includes(WAITS))
+  }, { direct: true, come: 6000 })
+})
+
+test('the second page did not come at first: the words go in by themselves as soon as it does, and nothing else waits for it', async () => {
+  await desk('aside late', async h => {
+    h.o.set({ away: 'frame' })
+    const id = await ask(h)
+    await h.say([id], BOTH)
+    await until(async () => (await h.seen()).includes(WAITS), 'it says so', 40000)
+    await h.shot('41-not-in-yet')
+    // While it is looking for that page again, an answer for the file that he has open goes in at once.
+    await until(() => h.o.said.frames > 1, 'once more', 20000)
+    await h.asks('And the end?')
+    const { id: two } = await h.asked(2)
+    const was = h.o.files()['main.tex']
+    const t = Date.now()
+    await h.say([two], `=== change main.tex\n<<<<<<<\n${SHORT}\n=======\nOften a price for success pays off.\n>>>>>>>\n`)
+    await comes(h, () => h.o.files()['main.tex'] !== was, 'the open file')
+    assert.ok(Date.now() - t < 5000, `at once, not after ${Date.now() - t} ms`)
+    assert.equal(h.o.files()[LEMMA], FILES[LEMMA])
+    h.o.set({ away: false })
+    await comes(h, () => h.o.files()[LEMMA] === new2, 'the other file, without a click', 60000)
+    assert.deepEqual([(await his(h)).file, (await his(h)).epoch], ['main.tex', 0], 'his own page has stayed where it was')
+    await until(async () => !(await h.seen()).includes(WAITS), 'and it does not say so any more')
+  }, { direct: true, come: 6000 })
 })

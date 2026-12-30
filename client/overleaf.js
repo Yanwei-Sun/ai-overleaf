@@ -28,6 +28,7 @@ const doing = new Set() // the changes that are just going into the paper
 const quiet = new Set() // those of them that do it by themselves: the box can be closed meanwhile
 const mine = new Map() // change -> what has become of it here and the server does not know yet
 const clash = new Map() // change -> the words that somebody has written there since: { other, back }
+const slow = new Map() // change that did not go in yet -> { n: how often it was tried, from: since when, next: when it is tried again, go: now }
 const failed = new Map() // change -> why it could not go into the paper
 
 // ---- the extension around us -------------------------------------------------------------------------------------------------
@@ -205,7 +206,7 @@ const fresh = t => t.messages.some(m => m.role === 'ai' && m.t > t.read)
 const open = m => m.role === 'user' && (m.running || (m.state && m.state !== 'done'))
 const threads = () => [...S.threads.values()].sort((a, b) => last(b) - last(a))
 /** The conversations with an answer that he has not opened yet. One whose new words are just going into the paper has not come yet. */
-const unread = () => threads().filter(t => fresh(t) && !changes(...t.messages).some(c => comes(c) && !c.twin))
+const unread = () => threads().filter(t => fresh(t) && !changes(...t.messages).some(c => comes(c) && !c.twin && !slow.has(c.id)))
 /** What stands in this list. */
 const listed = v => v.news ? unread() : v.check ? threads().filter(t => unkept(t).length) : threads()
 
@@ -426,7 +427,7 @@ function unkept (t) {
  * of it than of the first one.
  */
 const first = c => c.twin && changes(...[...S.threads.values()].flatMap(t => t.messages)).find(x => x.id === c.twin)
-const moving = c => doing.has(c.id) || comes(c)
+const moving = c => doing.has(c.id) || (comes(c) && !slow.has(c.id))
 const together = (c, d) => !failed.has(d.id) && !clash.has(d.id) && (!c.used === !d.used || moving(c) || moving(d))
 /** The cards of these changes: [[a change, the same in the other version], ...] */
 const cards = all => { const twin = c => all.find(d => d.twin === c.id && together(c, d)); return all.filter(d => !all.some(c => twin(c) === d)).map(c => [c, twin(c)].filter(Boolean)) }
@@ -448,7 +449,7 @@ const inTurn = f => { const p = hand.then(f); hand = p.catch(() => {}); return p
 // The server hears of it in the same order.
 let telling = Promise.resolve()
 function report (c, o) {
-  const now = o.error ? null : o.hold ? { auto: false } : o.on ? { used: Date.now(), ...(o.ai === undefined ? {} : { ai: o.ai, kept: null }) } : { used: null, kept: undefined, ai: undefined }
+  const now = o.error ? null : o.hold ? { auto: false, held: true } : o.on ? { used: Date.now(), held: undefined, ...(o.ai === undefined ? {} : { ai: o.ai, kept: null }) } : { used: null, kept: undefined, ai: undefined }
   if (now) mine.set(c.id, { ...mine.get(c.id), ...now })
   tellIt(c, 'used', { change: c.id, ...o })
 }
@@ -503,11 +504,12 @@ const same = (a, b) => b.id ? a.id === b.id : a.path === b.path
  * A file of the paper: t, its text now; read(), its text a little later; change(). The file that he has open stays open: any
  * other one is opened on a second page, out of sight (aside), and saved() there says that Overleaf has all of it. An older
  * button cannot do that: then the file is opened before his eyes, but only if he has clicked, and not by itself (auto).
+ * near: he has clicked, and the second page did not come before: it is opened before his eyes at once.
  */
-async function sheet (file, auto, far = () => {}) {
+async function sheet (file, auto, far = () => {}, near = false) {
   const own = await paper('text').catch(() => null) // null: he is looking at a picture, or it is still coming
   const is = !!own && same(own.file, file)
-  if (silent() && !is) {
+  if (silent() && !is && !near) {
     const there = (what, args) => paper(what, { ...args, aside: true }, 60000)
     far()
     try {
@@ -530,23 +532,26 @@ async function sheet (file, auto, far = () => {}) {
  */
 async function use (these, { back = false, anyway = false, auto = false, again = false } = {}) {
   const files = new Map()
-  for (const c of these.map(live)) { doing.add(c.id); if (auto && silent()) quiet.add(c.id); failed.delete(c.id); const f = c.file.id || c.file.path; files.set(f, [...files.get(f) || [], c]) }
+  // The second page has not come: he does not wait for it. The other version goes in by itself then, and he stays in this one.
+  const near = !auto && these.some(c => slow.has(c.id))
+  if (near) these = these.filter(c => !c.twin || !these.some(x => x.id === c.twin))
+  for (const c of these.map(live)) { doing.add(c.id); if (auto && silent()) quiet.add(c.id); if (!auto) slow.delete(c.id); failed.delete(c.id); const f = c.file.id || c.file.path; files.set(f, [...files.get(f) || [], c]) }
   draw()
   // What he has selected comes first: he is looking at it.
   for (const list of [...files.values()].sort((a, b) => b.some(c => c.here) - a.some(c => c.here))) {
     await inTurn(async () => {
       // In the other version nothing happens before it has happened in the first one.
       const now = list.filter(c => !c.twin || (!auto && !these.some(x => x.id === c.twin)) || !first(c)?.used === back)
-      const done = !now.length ? [] : await into(now, { back, anyway, auto, again }).catch(e => now.map(() => ({ error: e.message, away: auto || e.away, elsewhere: e.elsewhere })))
+      const done = !now.length ? [] : await into(now, { back, anyway, auto, again, near }).catch(e => now.map(() => ({ error: e.message, away: auto || e.away, elsewhere: e.elsewhere })))
       for (const c of list) { doing.delete(c.id); quiet.delete(c.id) }
       now.forEach((c, i) => {
         const { error, away, elsewhere, other, ...o } = done[i]
         clash.delete(c.id)
         if (auto && c.twin && (other !== undefined || (error && !away))) report(c, { hold: true, lost: true }) // a session can do that better than he
-        else if (other !== undefined) { clash.set(c.id, { other, back }); if (auto) report(c, { hold: true }) } else if (error && auto && away) {
+        else if (other !== undefined) { slow.delete(c.id); clash.set(c.id, { other, back }); if (auto) report(c, { hold: true, why: 'Its words have changed since.' }) } else if (error && auto && away) {
           if (document.hidden) later = true
-          else if (elsewhere || Date.now() - (since.get(c.id) || Date.now()) > PATIENCE) report(c, { hold: true })
-        } else if (error) { failed.set(c.id, error); if (!away) report(c, { error }) } else { if (o.old !== undefined) mine.set(c.id, o); report(c, { on: !back, ...o }) }
+          else if (elsewhere || slow.has(c.id) || Date.now() - (since.get(c.id) || Date.now()) > PATIENCE) postpone(c, error)
+        } else if (error) { failed.set(c.id, error); if (!away) report(c, { error }) } else { slow.delete(c.id); if (o.old !== undefined) mine.set(c.id, o); report(c, { on: !back, ...o }) }
       })
     })
     draw()
@@ -564,7 +569,7 @@ const loud = () => [...doing].some(id => !quiet.has(id))
 const far = list => { for (const c of list) quiet.add(c.id); if (leaving && !loud()) { leaving = false; tell({ type: 'close' }) } }
 const close = () => { if (loud()) leaving = true; else tell({ type: 'close' }) }
 
-async function into (list, { back, anyway, auto, again }) {
+async function into (list, { back, anyway, auto, again, near }) {
   const was = await Promise.all(list.map(then))
   const seen = list.map(c => clash.get(c.id)?.other)
   let paint = await paintOf(list[0].file)
@@ -578,7 +583,7 @@ async function into (list, { back, anyway, auto, again }) {
     await define(paint.line, nameOf(paint.on)).catch(() => {})
     paint = await paintOf(list[0].file)
   }
-  const s = await sheet(list[0].file, auto, () => far(list))
+  const s = await sheet(list[0].file, auto, () => far(list), near)
   if (auto && !again) await still(list)
   let { t } = s
   let wrote = false
@@ -663,7 +668,30 @@ function tinted (c, was, text, on) {
 // ---- the answers to him: their new words go in by themselves
 
 const NAME = Math.random().toString(36).slice(2) + Date.now().toString(36) // of this page, for the server
-const PATIENCE = 25000 // so long it is tried, then the words wait for his click
+const PATIENCE = 25000 // so long it is tried at once
+// After that it is tried again and again, with longer and longer pauses; its button is there meanwhile. In the end the words wait for
+// his click. The second page is fetched first then, and nobody waits for it: everything else goes on.
+const PAUSES = [5000, 10000, 20000, 40000, 60000]
+const LIMIT = 20 * 6e4
+function postpone (c, why) {
+  const x = slow.get(c.id) || { n: 0, from: Date.now() }
+  // A file that the paper does not have will not be there later either; but its list can be late.
+  if (Date.now() - x.from > LIMIT || (x.n > 2 && /is not in the list of files/.test(why))) { slow.delete(c.id); report(c, { hold: true, why }) } else slow.set(c.id, { n: x.n + 1, from: x.from, next: Date.now() + PAUSES[Math.min(x.n, PAUSES.length - 1)], go: false })
+}
+let coming = false
+async function fetchPage (list) {
+  if (coming) return
+  coming = true
+  const own = await paper('text').catch(() => null)
+  // He can have opened the file himself by now. An older button does not know 'ready': there it is just tried once more.
+  const here = own ? list.filter(c => same(own.file, c.file)) : []
+  const is = here.length ? null : await paper('ready', { file: list[0].file, aside: true, fresh: true }, 90000).then(() => null, e => e.message === 'Unknown.' ? null : e)
+  coming = false
+  for (const c of here.length ? here : list) if (slow.has(c.id)) { if (is) postpone(c, is.message); else slow.get(c.id).go = true }
+  draw()
+  corner()
+  direct()
+}
 
 // Overleaf sends what comes into the file that he has open up to two seconds later. If the page ends before that (he loads it
 // again), it is lost there, and the server has heard that it is in. So a page writes down for some seconds what it has just put
@@ -717,7 +745,14 @@ let soon = null
 let later = false // out of sight everything takes its time, and it did not work: the next time is when he is back
 async function direct () {
   if (busy || !S.key || !S.v || (later && document.hidden)) return
-  const all = [...S.threads.values()].flatMap(t => changes(...t.messages)).filter(c => comes(c) && !doing.has(c.id))
+  const wanted = [...S.threads.values()].flatMap(t => changes(...t.messages)).filter(c => comes(c) && !doing.has(c.id))
+  const slowly = c => slow.get(c.id) || (c.twin && slow.get(c.twin)) // the other version waits for the first one
+  const all = wanted.filter(c => !slowly(c) || slowly(c).go)
+  const waits = wanted.filter(c => slow.has(c.id) && !slow.get(c.id).go)
+  if (waits.length && !document.hidden) { // out of sight: when he is back
+    const due = waits.filter(c => slow.get(c.id).next <= Date.now())
+    if (due.length) fetchPage(due).catch(() => {}); else if (!all.length) { clearTimeout(soon); soon = setTimeout(direct, Math.min(...waits.map(c => slow.get(c.id).next)) - Date.now() + 50) }
+  }
   if (!all.length) return
   busy = true
   clearTimeout(soon)
@@ -734,7 +769,7 @@ async function direct () {
   if (next) soon = setTimeout(direct, next)
 }
 addEventListener('focus', () => direct())
-document.addEventListener('visibilitychange', () => { later = false; since.clear(); direct() })
+document.addEventListener('visibilitychange', () => { later = false; since.clear(); for (const x of slow.values()) x.next = 0; direct() })
 
 // ---- he has looked at them
 
@@ -893,7 +928,7 @@ function change (both, check) {
     h('div.words', x ? difference(x.other, c.used ? c.old : c.new, true) : difference(c.old, c.new, !c.here || !c.new || !!c.used)),
     h('div.row', c.used
       ? [h('span.grow.done', { Insert: 'Inserted', Replace: 'Replaced', Delete: 'Deleted' }[verb]), button(x ? 'Undo anyway' : 'Undo', () => use(both, { back: true, anyway: !!x })), check ? button('Keep', () => keepThem(both), true) : null]
-      : comes(c) ? h('span.spin') : [button(x ? verb + ' anyway' : verb, () => use(both, { anyway: !!x }), true), c.new ? copies : null]))
+      : comes(c) && !slow.has(c.id) ? h('span.spin') : [(c.held || slow.has(c.id)) && !x ? h('span.grow', 'Not in the paper yet') : null, slow.has(c.id) ? h('span.spin') : null, button(x ? verb + ' anyway' : verb, () => use(both, { anyway: !!x }), true), c.new ? copies : null]))
 }
 
 /** The AI that a question waits for; its name only if he has chosen another one since. */
